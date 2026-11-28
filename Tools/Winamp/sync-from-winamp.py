@@ -251,15 +251,27 @@ def has_meta(genre, value):
 
 
 def repath_track_everywhere(files, old_path, new_path, apply):
-    """Переписывает ссылки на трек, когда файл переехал в другую папку."""
-    old_url = "file:///" + urllib.parse.quote(old_path.replace("\\", "/"), safe="/:")
+    """Переписывает ссылки на трек, когда файл переехал в другую папку.
+
+    Ссылки сверяются по раскодированному пути без учёта регистра, а не
+    строкой: одна и та же ссылка в волте встречается и с %27, и с голым
+    апострофом, и с разным регистром диска.
+    """
+    old_key = os.path.normcase(old_path)
     new_url = "file:///" + urllib.parse.quote(new_path.replace("\\", "/"), safe="/:")
+
+    def swap(m):
+        if os.path.normcase(to_path(m.group(2))) == old_key:
+            return f"[{m.group(1)}]({new_url})"
+        return m.group(0)
+
     count = 0
     for md, data in files.items():
-        if not any(old_url in line for line in data["lines"]):
+        lines = [track.sub(swap, line) for line in data["lines"]]
+        changed = sum(1 for a, b in zip(data["lines"], lines) if a != b)
+        if not changed:
             continue
-        lines = [line.replace(old_url, new_url) for line in data["lines"]]
-        count += sum(1 for line in data["lines"] if old_url in line)
+        count += changed
         if apply:
             data["lines"] = lines
             write_lines(md, lines)
@@ -522,20 +534,22 @@ def has_unsorted_tag(path):
 
 def unstar(files, path):
     """Убирает звёздочку неотслушанного у строк с этим треком."""
-    url = "file:///" + urllib.parse.quote(path.replace("\\", "/"), safe="/:")
+    key = os.path.normcase(path)
     for md, data in files.items():
-        if not any(url in line for line in data["lines"]):
-            continue
+        changed = False
         lines = []
         for line in data["lines"]:
-            if url in line:
-                m = track.search(line)
-                if m:
-                    tail = line[m.end():]
-                    line = line[:m.end()] + re.sub(r"^\s*\*", "", tail)
+            m = next((m for m in track.finditer(line)
+                      if os.path.normcase(to_path(m.group(2))) == key), None)
+            if m:
+                tail = line[m.end():]
+                fixed = line[:m.end()] + re.sub(r"^\s*\*", "", tail)
+                changed = changed or fixed != line
+                line = fixed
             lines.append(line)
-        data["lines"] = lines
-        write_lines(md, lines)
+        if changed:
+            data["lines"] = lines
+            write_lines(md, lines)
 
 
 def read_exported():

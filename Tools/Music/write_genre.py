@@ -26,6 +26,18 @@ from mutagen.id3 import ID3, TCON
 from mutagen.id3._util import ID3NoHeaderError
 
 
+def keep_padding(info):
+    """Паддинг ID3 при записи: файл не трогаем, пока тег влезает.
+
+    info.padding - сколько места останется, если писать поверх старого
+    блока. Пока оно не отрицательно, оставляем как есть: mutagen пишет тег
+    на месте, не сдвигая звук. По умолчанию он ещё и ужимает лишний
+    паддинг, и следующая правка уже не влезает. Если не влезло, файл
+    переписывается один раз и получает 4 КБ запаса на будущие правки.
+    """
+    return info.padding if info.padding >= 0 else 4096
+
+
 def write(path, genre):
     try:
         tags = ID3(path)
@@ -36,7 +48,7 @@ def write(path, genre):
         tags.setall("TCON", [TCON(encoding=3, text=[genre])])
     else:
         tags.delall("TCON")
-    tags.save(path, v2_version=version)
+    tags.save(path, v2_version=version, padding=keep_padding)
 
 
 def main():

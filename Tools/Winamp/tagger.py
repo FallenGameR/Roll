@@ -43,6 +43,8 @@ from mutagen.id3._util import ID3NoHeaderError
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import winamp_now  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Music"))
+from write_genre import keep_padding  # noqa: E402
 
 ROLL = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROLL_PSD1 = os.path.join(ROLL, "Roll.psd1")
@@ -250,14 +252,20 @@ def read_stars(path, tags=None):
 
 
 def write_stars(path, stars):
-    """Пишет оценку в файл. Ноль тоже пишется - как явное «снято»."""
+    """Пишет оценку в файл. Ноль тоже пишется - как явное «снято».
+
+    Версия ID3 остаётся той, что была у файла, и паддинг не ужимается:
+    смена версии или тег, не влезший в паддинг, заставляют mutagen
+    переписать весь mp3 со сдвигом звука прямо под играющим Winamp.
+    """
     try:
         frames = ID3(path)
+        version = 4 if frames.version[1] >= 4 else 3
     except ID3NoHeaderError:
-        frames = ID3()
+        frames, version = ID3(), 3
     frames.delall("POPM")
     frames.add(POPM(email=POPM_EMAIL, rating=STARS_TO_POPM.get(stars, 0), count=0))
-    frames.save(path, v2_version=3)
+    frames.save(path, v2_version=version, padding=keep_padding)
     return stars
 
 
@@ -1614,7 +1622,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if self.path.startswith("/api/stars"):
                 stars = write_stars(payload["path"], int(payload["stars"]))
-                _playlist_cache["at"] = 0.0
+                # Список не перечитываем: звёзды поменялись у одного трека.
+                for item in _playlist_cache["items"]:
+                    if item.get("path") and item["path"].lower() == payload["path"].lower():
+                        item["stars"] = stars
                 self._send(200, json.dumps({"ok": True, "stars": stars}))
                 return
             write_tags(payload["path"], payload["selected"], payload["meta"])

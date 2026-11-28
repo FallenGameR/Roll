@@ -9,9 +9,14 @@
   property - он зовёт callback и отдаёт вики-ссылку. Ссылки внутри статблока
   Обсидиан рисует сам, если включена настройка "Try to render links".
 
-  Куда ведёт ссылка: монстры, разобранные из заметок, носят поле path - полный
-  путь к файлу. Если его нет (монстр из встроенного бестиария), берётся имя:
-  файлы в DnD Rules/Bestiary названы именем монстра.
+  Куда ведёт ссылка: если в волте есть заметка, названная ровно как монстр
+  (страница именного NPC: Йегг, Лупо), - на неё, даже когда статблок взят у
+  гоблина. Иначе на поле path - полный путь к файлу, из которого разобран
+  монстр, - а если его нет (встроенный бестиарий), на имя: файлы в
+  DnD Rules/Bestiary названы именем монстра. Номерные копии вида
+  "Гоблин 2" своей заметки не имеют и ведут на статблок. Callback
+  исполняется движком статблоков вне плагина, поэтому app берётся
+  глобальный, window.app.
 
   Макеты правятся в памяти, data.json плагина не трогается. Блок помечен
   постоянным id, поэтому при повторной загрузке не задваивается, а при
@@ -34,7 +39,12 @@ const BLOCK = {
   markdown: true,
   cls: "note-link",
   callback: [
-    "const target = monster.path || monster.name;",
+    "const a = typeof window !== 'undefined' && window.app;",
+    "let target = monster.path || monster.name;",
+    "if (a && monster.name) {",
+    "  const own = a.metadataCache.getFirstLinkpathDest(monster.name, '');",
+    "  if (own && own.path !== monster.path) target = own.path;",
+    "}",
     'if (!target) return "";',
     "return `Карточка [[${target}|${monster.name}]]`;",
   ].join("\n"),
