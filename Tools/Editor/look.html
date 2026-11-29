@@ -109,8 +109,23 @@
   .slot.drawing { color: var(--text-color-default, #1f2328);
                   animation: breathe 1.6s ease-in-out infinite; }
   @keyframes breathe { 50% { opacity: .45; } }
+  /* Вкладки: по одной на задачу сессии. Ярлык - подпись и состояние. */
+  #tabs { display: flex; align-items: flex-end; gap: 2px; padding: 6px 16px 0; border-bottom: 1px solid var(--frame);
+          background: var(--background-color-default, #fff); overflow-x: auto; flex: none; }
+  #tabs[hidden] { display: none; }
+  .tab { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid transparent;
+         border-bottom: 0; border-radius: 6px 6px 0 0; cursor: pointer; white-space: nowrap; color: var(--muted); }
+  .tab:hover { color: inherit; }
+  .tab.on { border-color: var(--frame); background: var(--edge); color: inherit; font-weight: 600; }
+  .tab .st { font-size: 11px; font-weight: 400; padding: 0 6px; border-radius: 8px; background: var(--edge); }
+  .tab .st.shoot { animation: breathe 1.6s ease-in-out infinite; }
+  .tab .st.wait { background: var(--like); color: #fff; }
+  .tab .st.sent { color: var(--like); background: transparent; }
+  .tab .x { border: 0; padding: 0 2px; line-height: 1; color: var(--muted); font-size: 13px; }
+  .tab .x:hover { color: inherit; }
 </style></head>
 <body>
+<div id="tabs" hidden></div>
 <div id="root" style="display:contents"><div class="idle">Загружаю…</div></div>
 <div id="full">
   <div class="stage" id="fstage"></div>
@@ -125,7 +140,9 @@
 <script>
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const ID = new URLSearchParams(location.search).get("i") || "default";
-const q = (p) => `/look${p}${p.includes("?") ? "&" : "?"}i=${encodeURIComponent(ID)}`;
+// Текущая вкладка: ключ tab круга; null - ещё не выбрана, "" - по умолчанию.
+let TAB = new URLSearchParams(location.search).get("t") ?? localStorage.getItem("look.tab." + ID);
+const q = (p) => `/look${p}${p.includes("?") ? "&" : "?"}i=${encodeURIComponent(ID)}&t=${encodeURIComponent(TAB ?? "")}`;
 const api = (p, body) => fetch(q(p), {method: "POST", body: JSON.stringify(body ?? {})}).then((r) => r.json());
 
 let cur = null, flat = [], fullAt = -1;
@@ -181,8 +198,50 @@ function caption(im){
 // чтобы не сбивать набор комментария. Набранный текст держится в drafts и
 // при перерисовке берётся оттуда, а не с сервера.
 let structure = "", drafts = {}, progressAt = null, clockSkew = 0;
+// Ярлыки вкладок. Пока вкладка одна и без ключа, полоса не видна.
+let tabs = [];
+const touchedTabs = () => tabs.filter((t) => t.state === "ждёт" && t.touched).length;
+const sendLabel = () => (touchedTabs() > 1 ? `Готово (${touchedTabs()})` : "Готово");
+async function pollTabs(){
+  tabs = await api("/tabs");
+  if (!tabs.length){ TAB = null; return; }
+  if (TAB === null || !tabs.some((t) => t.key === TAB)){
+    TAB = (tabs.find((t) => t.state === "ждёт") ?? tabs[0]).key;
+    localStorage.setItem("look.tab." + ID, TAB); structure = "";
+  }
+  const bar = document.getElementById("tabs");
+  bar.hidden = tabs.length < 2 && !tabs[0].key;
+  if (bar.hidden) return;
+  const html = tabs.map((t) => {
+    let st, cls;
+    const p = t.progress, done = p ? p.done : t.ready, total = p ? p.total : t.total;
+    if (t.state !== "ждёт"){ st = "отправлено"; cls = "sent"; }
+    else if (done < total){ st = `съёмка ${done}/${total}`; cls = "shoot"; }
+    else { st = t.rated ? `ждёт · ✓${t.rated}` : "ждёт оценки"; cls = "wait"; }
+    return `<span class="tab${t.key === TAB ? " on" : ""}" data-t="${esc(t.key)}" title="${esc(t.title)}">${esc(t.title)}` +
+      `<span class="st ${cls}">${esc(st)}</span>` +
+      (t.state !== "ждёт" ? `<button class="x" title="убрать вкладку">✕</button>` : "") + `</span>`;
+  }).join("");
+  const send = document.getElementById("send");
+  if (send && !send.disabled) send.textContent = sendLabel();
+  if (bar.dataset.h !== html){
+    bar.dataset.h = html; bar.innerHTML = html;
+    bar.querySelectorAll(".tab").forEach((el) => el.onclick = () => {
+      TAB = el.dataset.t; localStorage.setItem("look.tab." + ID, TAB); structure = ""; poll();
+    });
+    bar.querySelectorAll(".tab .x").forEach((b) => b.onclick = async (e) => {
+      e.stopPropagation();
+      const key = b.closest(".tab").dataset.t;
+      await fetch(`/look/close?i=${encodeURIComponent(ID)}&t=${encodeURIComponent(key)}`, {method: "POST", body: "{}"});
+      if (key === TAB) TAB = null;
+      structure = ""; poll();
+    });
+  }
+}
+
 async function poll(){
   try {
+    await pollTabs();
     const s = await api("/state");
     clockSkew = s.now ? s.now - Date.now() : 0;
     const stamp = JSON.stringify([s.rid, s.state, (s.groups || []).map((g) => g.images.map((im) => [im.path, im.label]))]);
@@ -286,7 +345,7 @@ function render(){
   root.innerHTML = `<header><div class="top"><h1>${esc(cur.title)}</h1>` +
     `<span class="seg" id="cols"><button data-v="1" title="по одной" class="${cols === "1" ? "on" : ""}">${ICON_ONE}</button>` +
     `<button data-v="2" title="по две" class="${cols === "2" ? "on" : ""}">${ICON_TWO}</button></span>` +
-    (locked ? `<span class="sent">передано</span>` : `<button class="send" id="send" title="передать отметки и комментарии в сессию">Готово</button>`) +
+    (locked ? `<span class="sent">передано</span>` : `<button class="send" id="send" title="передать отметки и комментарии в сессию; тронуто несколько вкладок - все разом">${sendLabel()}</button>`) +
     `</div><div class="prog" id="progress" hidden><div class="track"><div class="fill"></div><div class="run"></div></div><span class="ptext"></span></div>` +
     `</header><main>` +
     cur.groups.map((g, gi) => `<section data-g="${gi}">` + (many ? `<h2>${esc(g.name)}</h2>` : "") +
@@ -360,12 +419,15 @@ function wire(locked){
     cur.groups[gi].comment = t.value; drafts["g:" + cur.groups[gi].name] = t.value;
     later("g" + gi, () => api("/mark", {rid: cur.rid, g: gi, comment: t.value}));
   });
+  // «Готово»: если отмечено в нескольких вкладках, уходят все тронутые
+  // разом одним сообщением, иначе только текущая.
   document.getElementById("send").onclick = async (e) => {
+    const many = touchedTabs() > 1;
     const left = flat.filter((im) => im.rating !== "like").length;
-    if (left === flat.length && !confirm("Ни одна картинка не отмечена «нравится». Всё равно отправить?")) return;
+    if (!many && left === flat.length && !confirm("Ни одна картинка не отмечена «нравится». Всё равно отправить?")) return;
     e.target.disabled = true; e.target.textContent = "Передаю…";
     await new Promise((r) => setTimeout(r, 400));
-    await api("/submit", {rid: cur.rid});
+    if (many) await api("/submit-all"); else await api("/submit", {rid: cur.rid});
     structure = ""; poll();
   };
 }
