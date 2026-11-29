@@ -45,7 +45,7 @@ Install-ObsidianKit -Vault 'C:\vaults\Новый волт' -Kit base, dnd
 | timeline-links | dnd | Ссылки из таймлайна | Клик по карточке таймлайна в Bases открывает заметку | TTRPG Tools - Timeline |
 | battlemap-links | phandelver | Ссылки с батлмапа | Токен на батлмапе открывает статблок, маркер боя запускает бой | Initiative Tracker, Excalidraw |
 | chase-tracker | phandelver | Погоня | Код-блок `chase` по правилам погони кампании | Initiative Tracker |
-| xge-difficulty | phandelver | Сложность боя по Занатару | Сложность боя в трекере по странице кампании вместо XP | Initiative Tracker |
+| xge-difficulty | phandelver | Сложность боя по Занатару | Сложность боя в трекере по странице кампании вместо XP, с множителем за число врагов | Initiative Tracker |
 | combatant-npc-token | phandelver | Токен NPC в статблоке бойца | У именного NPC из бестиария в панели Combatant его токен из `_img/npc/tokens`, а не картинка твари | Initiative Tracker, Fantasy Statblocks |
 | star-rating | map | Звёздный рейтинг | Поле Meta Bind с классом `stars` - пять кликабельных звёзд | Meta Bind |
 | map-preview-fields | map | Поля в предпросмотре карты | Поля Meta Bind работают в попапе заметки на карте | Map View, Meta Bind |

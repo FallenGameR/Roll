@@ -3,6 +3,12 @@
 /*
  * Сложность боя в Initiative Tracker по странице кампании
  * "DnD Lists n Rules/Rules/Extensions DnD/Сложность боя.md" (Xanathar's Guide).
+ * Доля отряда по таблице "несколько монстров" умножается на коэффициент по
+ * числу врагов в бою (1 - 1/3, 2 - 2/3, 3-6 - 1, 7-10 - 1,3, 11-14 - 1,7,
+ * 15+ - 2): сверка с XP Книги мастера, правило в скилле campaign-design.
+ * Легендарные существа и те, чей CR в этой таблице стоит прочерком, идут по
+ * таблице одиночек сразу долей отряда, без множителя. Скрытые бойцы - резерв
+ * - не считаются вовсе.
  *
  * Код трекера не правится: плагин подменяет в памяти его стор difficulty
  * (plugin.tracker.difficulty) и пишет слово сложности в шапку боя вместо XP.
@@ -97,7 +103,11 @@ function parseCr(value) {
     return isNaN(n) ? null : n;
 }
 
-/** Сколько персонажей отряда стоит один монстр этого CR. */
+/**
+ * Сколько персонажей отряда стоит один монстр этого CR по таблице
+ * "несколько монстров". null - в таблице прочерк или CR выше неё: такой
+ * монстр считается одиночкой (soloShare).
+ */
 function covers(level, cr) {
     const row = MULTI[level];
     if (!row) return 0;
@@ -107,10 +117,54 @@ function covers(level, cr) {
         return pcs / monsters;
     }
     if (cr < row[0].cr) return 1 / 12;
-    // Сильнее таблицы: монстр-одиночка. По странице CR из таблицы на шестерых - честный бой,
-    // на 1-2 выше - опасный, на 3 ниже - лёгкий.
-    const fair = SOLO[level][2];
-    return Math.max(6, cr >= fair ? 6 * (1 + 0.25 * (cr - fair)) : 6 * (1 - (fair - cr) / 9));
+    if (exact || cr > row[row.length - 1].cr) return null;
+    // Нестандартный CR между столбцами - по ближайшему меньшему.
+    const below = row.filter((c) => c.cr < cr);
+    const cell = below[below.length - 1].cell;
+    if (cell === "-") return null;
+    const [pcs, monsters] = cell.split("/").map(Number);
+    return pcs / monsters;
+}
+
+/**
+ * Доля отряда для монстра-одиночки по первой таблице Занатара. F - CR из
+ * строки уровня для размера отряда (меньше 4 - как на 4, больше 6 - как на
+ * 6): это 1,0. Каждый CR выше прибавляет 0,25 (F+1 - смертельный, F+2 - сверх
+ * смертельного), каждый ниже отнимает 1/9 (F-3 - две трети, лёгкий).
+ */
+function soloShare(level, party, cr) {
+    const row = SOLO[level];
+    if (!row) return 0;
+    const fair = row[party <= 4 ? 0 : party === 5 ? 1 : 2];
+    return cr >= fair ? 1 + 0.25 * (cr - fair) : Math.max(0, 1 - (fair - cr) / 9);
+}
+
+/** Легендарное существо: легендарные действия, действия логова или легендарное сопротивление. */
+function isLegendary(creature) {
+    if (!creature) return false;
+    const has = (k) => Array.isArray(creature[k]) ? creature[k].length > 0 : !!creature[k];
+    if (has("legendary_actions") || has("lair_actions")) return true;
+    return (creature.traits || []).some((t) => /легендарн\S*\s+сопротивлени/i.test(String(t && t.name)));
+}
+
+/** Множитель за число врагов в бою: сверка с XP Книги мастера (скилл campaign-design). */
+function countFactor(n) {
+    if (n <= 1) return 1 / 3;
+    if (n === 2) return 2 / 3;
+    if (n <= 6) return 1;
+    if (n <= 10) return 1.3;
+    if (n <= 14) return 1.7;
+    return 2;
+}
+
+function r2(x) {
+    return x.toFixed(2).replace(".", ",");
+}
+
+function fmtFactor(f) {
+    if (Math.abs(f - 1 / 3) < 1e-6) return "1/3";
+    if (Math.abs(f - 2 / 3) < 1e-6) return "2/3";
+    return fmt(f);
 }
 
 function readStore(store) {
@@ -190,7 +244,8 @@ module.exports = class XgeDifficultyPlugin extends Plugin {
         const levels = [];
         const monsters = [];
         for (const c of creatures) {
-            if (!c || c.enabled === false || c.friendly) continue;
+            // Скрытые (hidden) - резерв, которого в бою ещё нет: не считаются вовсе.
+            if (!c || c.enabled === false || c.friendly || c.hidden) continue;
             if (c.player) {
                 if (c.level) levels.push(Number(c.level));
                 continue;
@@ -199,27 +254,46 @@ module.exports = class XgeDifficultyPlugin extends Plugin {
         }
         const party = levels.length;
         const level = party ? Math.max(1, Math.min(20, Math.round(levels.reduce((s, l) => s + l, 0) / party))) : 0;
+        const bestiary = (name) => typeof this.trackerPlugin.getCreatureFromBestiary === "function"
+            ? this.trackerPlugin.getCreatureFromBestiary(name) : null;
 
+        // Легендарные и те, чей CR в таблице "несколько монстров" стоит прочерком,
+        // идут по таблице одиночек сразу долей отряда; остальные - по таблице
+        // нескольких монстров, и к ним применяется множитель за число врагов.
         let worth = 0;
+        let solo = 0;
+        const solos = [];
         for (const m of monsters) {
             let cr = parseCr(m.cr);
-            if (cr === null && typeof this.trackerPlugin.getCreatureFromBestiary === "function") {
-                const base = this.trackerPlugin.getCreatureFromBestiary(m.name);
-                cr = parseCr(base && base.cr);
-            }
+            if (cr === null) cr = parseCr(bestiary(m.name)?.cr);
             if (cr === null) cr = 0;
-            worth += level ? covers(level, cr) : 0;
+            if (!level) continue;
+            const stat = m.creature || bestiary(m.name);
+            const each = isLegendary(stat) ? null : covers(level, cr);
+            if (each === null) {
+                const s = soloShare(level, party, cr);
+                solo += s;
+                solos.push(`${m.display || m.name} ${r2(s)}`);
+            } else {
+                worth += each;
+            }
         }
 
-        const ratio = party ? worth / party : 0;
+        const foes = monsters.length;
+        const factor = countFactor(foes);
+        const table = party ? worth / party : 0;
+        const raw = solo + table;
+        const ratio = solo + table * factor;
         const grade = [...GRADES].reverse().find((g) => ratio >= g.from) || GRADES[0];
         const w = Math.round(worth * 10) / 10;
-        const summary = party && monsters.length
-            ? `${grade.name} бой.\n` +
-              `Монстры стоят ${fmt(w)} ${plural(w, "персонажа", "персонажей", "персонажей")}, в отряде ${party}.\n` +
-              `Лёгкий - как на ${fmt(Math.round(party * 2 / 3 * 10) / 10)}, честный - как на ${party}, ` +
-              `смертельный - как на ${fmt(Math.round(party * 1.5 * 10) / 10)}.`
-            : "Нет отряда или монстров.";
+        const lines = [`${grade.name} бой: доля ${r2(ratio)}.`];
+        if (solos.length) lines.push(`Одиночки по своей таблице: ${solos.join(", ")}.`);
+        if (worth) lines.push(
+            `${solos.length ? "Остальные" : "Монстры"} стоят ${fmt(w)} ${plural(w, "персонажа", "персонажей", "персонажей")}, ` +
+            `в отряде ${party}: доля ${r2(table)}, × ${fmtFactor(factor)} за ${foes} ${plural(foes, "врага", "врагов", "врагов")}.`);
+        if (solos.length && worth) lines.push(`Без множителя было бы ${r2(raw)}.`);
+        lines.push("Лёгкий - около 2/3, честный - 1, смертельный - до 1,5.");
+        const summary = party && monsters.length ? lines.join("\n") : "Нет отряда или монстров.";
         return {
             difficulty: {
                 displayName: grade.name,
