@@ -1,0 +1,9 @@
+{
+  "id": "combatant-npc-token",
+  "name": "Токен NPC в статблоке бойца",
+  "version": "1.0.0",
+  "minAppVersion": "1.5.0",
+  "description": "В панели Combatant у именного NPC, взятого из бестиария, показывается его токен, а не картинка твари.",
+  "author": "Архивариус Бард",
+  "isDesktopOnly": false
+}

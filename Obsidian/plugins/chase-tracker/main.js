@@ -478,15 +478,13 @@ class Chase {
     }
 
     /*
-     * Таблица заполняется строками: первая дорожка - первая половина отряда по
-     * инициативе, вторая - вторая половина. Пара - это столбец: i-й с первой
-     * дорожки и i-й со второй.
+     * Пары по инициативе подряд: первые двое - пара 1, следующие двое -
+     * пара 2. Внутри пары кто выше по инициативе, тот на дорожке 1.
      */
     pairs() {
         const order = this.ordered();
-        const n = Math.ceil(order.length / 2);
         const out = [];
-        for (let i = 0; i < n; i++) out.push([order[i], order[n + i] || null]);
+        for (let i = 0; i < order.length; i += 2) out.push([order[i], order[i + 1] || null]);
         return out;
     }
 
@@ -526,8 +524,9 @@ class Chase {
             if (!(e.relatedTarget instanceof Node && grid.contains(e.relatedTarget))) apply();
         });
 
-        // Tab идёт по таблице слева направо по первой дорожке, потом по второй.
-        const order = [0, 1].flatMap((track) => pairs.map((p) => p[track]).filter(Boolean));
+        // Tab идёт в порядке персонажей отряда, как Мастер опрашивает игроков,
+        // а не по местам в таблице: до пересадки они совпадают, после - нет.
+        const order = this.pursuers().filter((n) => pairs.some((p) => p.includes(n)));
         const inputs = new Map();
         // Сетка заполняется по столбцам: так Tab идёт по паре сверху вниз, потом к следующей.
         grid.createDiv();

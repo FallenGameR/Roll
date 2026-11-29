@@ -16,6 +16,7 @@
     { "id": "battlemap-links", "kit": "phandelver", "needs": ["initiative-tracker", "obsidian-excalidraw-plugin"] },
     { "id": "chase-tracker", "kit": "phandelver", "needs": ["initiative-tracker"] },
     { "id": "xge-difficulty", "kit": "phandelver", "needs": ["initiative-tracker"] },
+    { "id": "combatant-npc-token", "kit": "phandelver", "needs": ["initiative-tracker", "obsidian-5e-statblocks"] },
     { "id": "star-rating", "kit": "map", "needs": ["obsidian-meta-bind-plugin"] },
     { "id": "map-preview-fields", "kit": "map", "needs": ["obsidian-map-view", "obsidian-meta-bind-plugin"] },
     { "id": "map-move-toggle", "kit": "map", "needs": ["obsidian-map-view"] },

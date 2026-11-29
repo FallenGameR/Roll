@@ -722,10 +722,11 @@ PAGE = r"""<!doctype html>
              white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
  #scenebtn:hover { background:#2e3240; }
  #scenebtn small { color:#8b8f9c; margin-right:6px; }
- /* Попап сцен живёт в колонке плейлиста и стоит над кнопкой плейлиста
-    ровно по её ширине: края берутся от колонки, без расчётов в JS. */
+ /* Попап сцен живёт в колонке плейлиста и стоит над кнопкой плейлиста,
+    прижатый к её правому краю. Ширина своя, постоянная: колонка тянется по
+    самому длинному названию трека, и с ней прыгало число рядов сцен. */
  aside { z-index:6; }
- #scenes { position:absolute; left:16px; right:0; bottom:48px; z-index:21;
+ #scenes { position:absolute; right:0; width:min(760px, 60vw); bottom:48px; z-index:21;
            max-height:calc(100vh / var(--z, 1) - 90px); display:none; flex-direction:column;
            background:#1d1f26; border:1px solid #333744; border-radius:10px;
            box-shadow:0 10px 30px rgba(0,0,0,.6); }
@@ -1389,6 +1390,14 @@ function drawScenes(){
   const un = document.getElementById("unhide");
   if (un) un.onclick = e => { e.stopPropagation(); hideScene(""); };
   list.querySelectorAll("select.npc").forEach(el => el.onchange = () => el.value && pickScene(el.value));
+  // Ширина выпадашки - по самому длинному пункту, а не по выбранному:
+  // иначе при выборе она меняется, и чипы прыгают по строкам.
+  const ruler = document.createElement("canvas").getContext("2d");
+  list.querySelectorAll("select.npc").forEach(el => {
+    ruler.font = getComputedStyle(el).font;
+    const widest = Math.max(...[...el.options].map(o => ruler.measureText(o.text).width));
+    el.style.width = Math.ceil(widest + 46) + "px";
+  });
   if (editing && !q) wireDrag(list);
 }
 
