@@ -2,11 +2,17 @@
 // по группе на кадр. Мастер отмечает понравившиеся картинки и пишет
 // комментарии, на группу - общий комментарий, и
 // отправляет всё разом. Кадры, которые ещё рисуются, стоят заглушками и
-// встают на место, когда файл появится. Состояние своё у каждого instanceId (images
-// открывает по панели на круг) и лежит в roll-look-<instanceId>.json в
-// папке сессии: клики переживают перезагрузку страницы и расширения.
-import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+// встают на место, когда файл появится. Состояние своё у каждого instanceId и
+// лежит в roll-look-<instanceId>.json в папке сессии: клики переживают
+// перезагрузку страницы и расширения.
+//
+// Вкладки: в одной панели может висеть несколько кругов, по вкладке на
+// задачу. Ключ вкладки - поле tab у действий; без него круг лежит во
+// вкладке по умолчанию, как раньше. Файл вкладки - roll-look-<instanceId>~<tab>.json.
+// Мастер оценивает вкладки по одной («Готово») или все разом («Отправить
+// всё»): тогда в сессию уходит одно сообщение с разделом на вкладку.
+import { closeSync, existsSync, openSync, readSync, readdirSync, statSync } from "node:fs";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
@@ -15,8 +21,11 @@ function safeId(id) {
     return String(id || "default").replace(/[^A-Za-z0-9._-]/g, "_");
 }
 
+// id - это instanceId или "instanceId~tab".
+const tabId = (instance, tab) => safeId(instance) + (tab ? "~" + safeId(tab) : "");
+
 function storePath(session, id) {
-    return session?.workspacePath ? join(session.workspacePath, `roll-look-${safeId(id)}.json`) : null;
+    return session?.workspacePath ? join(session.workspacePath, `roll-look-${id}.json`) : null;
 }
 
 const memory = (globalThis.__rollLook ??= {});
@@ -24,7 +33,7 @@ const memory = (globalThis.__rollLook ??= {});
 async function load(session, id) {
     const path = storePath(session, id);
     let state;
-    if (!path) state = memory[safeId(id)] ?? null;
+    if (!path) state = memory[id] ?? null;
     else { try { state = JSON.parse(await readFile(path, "utf8")); } catch { state = null; } }
     return upgrade(state);
 }
@@ -51,8 +60,32 @@ function upgrade(state) {
 
 async function save(session, id, state) {
     const path = storePath(session, id);
-    if (!path) { memory[safeId(id)] = state; return; }
+    if (!path) { memory[id] = state; return; }
     await writeFile(path, JSON.stringify(state, null, 1), "utf8");
+}
+
+// Вкладки панели: ключи tab (пустая строка - вкладка по умолчанию), по
+// времени создания.
+async function tabsOf(session, instance) {
+    const base = safeId(instance);
+    let keys;
+    if (session?.workspacePath) {
+        let names = [];
+        try { names = readdirSync(session.workspacePath); } catch { }
+        keys = names.map((n) => {
+            if (n === `roll-look-${base}.json`) return "";
+            const m = n.startsWith(`roll-look-${base}~`) && n.endsWith(".json") ? n.slice(`roll-look-${base}~`.length, -5) : null;
+            return m;
+        }).filter((k) => k !== null);
+    } else {
+        keys = Object.keys(memory).filter((k) => k === base || k.startsWith(base + "~")).map((k) => (k === base ? "" : k.slice(base.length + 1)));
+    }
+    const out = [];
+    for (const k of keys) {
+        const st = await load(session, tabId(instance, k));
+        if (st) out.push({ key: k, state: st });
+    }
+    return out.sort((a, b) => String(a.state.created ?? a.state.at).localeCompare(String(b.state.created ?? b.state.at)));
 }
 
 // Клики приходят быстрее, чем пишется файл: правки идут по одной.
@@ -132,7 +165,8 @@ function view(state) {
     }));
     const p = state.progress ?? null;
     return {
-        rid: state.rid, title: state.title, state: state.status, sentAt: state.sentAt, out: state.out,
+        rid: state.rid, title: state.title, tab: state.tab ?? "", tabTitle: state.tabTitle || state.title,
+        state: state.status, sentAt: state.sentAt, out: state.out,
         groups, ready, total, now: Date.now(),
         progress: p && {
             done: p.done ?? ready, total: p.total ?? total, note: p.note ?? "",
@@ -144,49 +178,96 @@ function view(state) {
 
 const cell = (s) => String(s ?? "").replace(/[\t\r\n]+/g, " ").trim();
 
+// Отчёт по одному кругу: строки TSV и строки сообщения. touched - есть ли
+// хоть одна отметка или комментарий.
+function report(state) {
+    const rows = ["group\tfile\trating\thidden\tcomment\tpath"];
+    const msg = [];
+    let rated = 0, hidden = 0, total = 0, touched = false;
+    for (const g of view(state).groups) {
+        msg.push(`## ${g.name}` + (cell(g.comment) ? `: ${cell(g.comment)}` : ""));
+        if (cell(g.comment)) touched = true;
+        rows.push([g.name, "", "группа", "", g.comment, ""].map(cell).join("\t"));
+        for (const im of g.images) {
+            if (!im.ready) continue;  // недорисованные кадры оценить было нельзя
+            total++;
+            const rating = RATING[im.rating] ?? "—";
+            if (im.rating === "like") rated++;
+            if (im.hidden) hidden++;
+            if (im.rating || im.hidden || cell(im.comment)) touched = true;
+            rows.push([g.name, im.name, rating, im.hidden ? "да" : "", im.comment, im.path].map(cell).join("\t"));
+            msg.push(`- ${im.name} → ${rating}` + (im.hidden ? " (скрыта)" : "") + (cell(im.comment) ? `: ${cell(im.comment)}` : ""));
+        }
+    }
+    return { rows, msg, rated, hidden, total, touched };
+}
+
+function outDir(session) {
+    return session?.workspacePath
+        ? (existsSync(join(session.workspacePath, "files")) ? join(session.workspacePath, "files") : session.workspacePath)
+        : null;
+}
+
+// Записывает TSV круга и помечает его отправленным.
+async function finish(session, id, state, r) {
+    const dir = outDir(session);
+    if (dir) {
+        await mkdir(dir, { recursive: true });
+        state.out = join(dir, `roll-look-${id}-${new Date().toISOString().replace(/[:.]/g, "-")}.tsv`);
+        await writeFile(state.out, r.rows.join("\n") + "\n", "utf8");
+    }
+    state.status = "отправлен";
+    state.sentAt = new Date().toISOString();
+    await save(session, id, state);
+}
+
+const counts = (r, state) => `нравится ${r.rated} из ${r.total}` + (r.hidden ? `, скрыто ${r.hidden}` : "") +
+    (state.out ? `, файл ${state.out}` : "");
+
 async function submit(session, id, body) {
     return serial(async () => {
         const state = await load(session, id);
         if (!state || state.rid !== body.rid || state.status === "отправлен") return view(state);
-        const dir = session?.workspacePath
-            ? (existsSync(join(session.workspacePath, "files")) ? join(session.workspacePath, "files") : session.workspacePath)
-            : null;
-        const rows = ["group\tfile\trating\thidden\tcomment\tpath"];
-        const msg = [];
-        let rated = 0, hidden = 0, total = 0;
-        for (const g of view(state).groups) {
-            msg.push(`## ${g.name}` + (cell(g.comment) ? `: ${cell(g.comment)}` : ""));
-            rows.push([g.name, "", "группа", "", g.comment, ""].map(cell).join("\t"));
-            for (const im of g.images) {
-                if (!im.ready) continue;  // недорисованные кадры оценить было нельзя
-                total++;
-                const rating = RATING[im.rating] ?? "—";
-                if (im.rating === "like") rated++;
-                if (im.hidden) hidden++;
-                rows.push([g.name, im.name, rating, im.hidden ? "да" : "", im.comment, im.path].map(cell).join("\t"));
-                msg.push(`- ${im.name} → ${rating}` + (im.hidden ? " (скрыта)" : "") + (cell(im.comment) ? `: ${cell(im.comment)}` : ""));
-            }
-        }
-        if (dir) {
-            await mkdir(dir, { recursive: true });
-            state.out = join(dir, `roll-look-${safeId(id)}-${new Date().toISOString().replace(/[:.]/g, "-")}.tsv`);
-            await writeFile(state.out, rows.join("\n") + "\n", "utf8");
-        }
-        state.status = "отправлен";
-        state.sentAt = new Date().toISOString();
-        await save(session, id, state);
-        const head = `[Сравнение картинок] Мастер отправил «${state.title}»: нравится ${rated} из ${total}` +
-            (hidden ? `, скрыто ${hidden}` : "") +
-            (state.out ? `, файл ${state.out}` : "") + ".";
-        try { session?.send({ prompt: [head, ...msg].join("\n") }).catch(() => {}); } catch { }
+        const r = report(state);
+        await finish(session, id, state, r);
+        const head = `[Сравнение картинок] Мастер отправил «${state.title}»` +
+            (state.tab ? ` (вкладка ${state.tab})` : "") + `: ${counts(r, state)}.`;
+        try { session?.send({ prompt: [head, ...r.msg].join("\n") }).catch(() => {}); } catch { }
         return view(state);
+    });
+}
+
+// «Отправить всё»: одно сообщение по всем ждущим вкладкам, где Мастер
+// что-то отметил или написал. Нетронутые вкладки остаются ждать.
+async function submitAll(session, instance) {
+    return serial(async () => {
+        const parts = [];
+        let sent = 0;
+        for (const { key, state } of await tabsOf(session, instance)) {
+            if (state.status !== "ждёт") continue;
+            const r = report(state);
+            if (!r.touched) continue;
+            const id = tabId(instance, key);
+            await finish(session, id, state, r);
+            sent++;
+            parts.push(`# ${state.tabTitle || state.title}` + (key ? ` (вкладка ${key})` : "") + `: ${counts(r, state)}.`,
+                ...r.msg.map((l) => (l.startsWith("## ") ? "#" + l : l)));
+        }
+        if (sent) {
+            const head = `[Сравнение картинок] Мастер отправил пачку: ${sent} ${sent === 1 ? "вкладка" : sent < 5 ? "вкладки" : "вкладок"}.`;
+            try { session?.send({ prompt: [head, ...parts].join("\n") }).catch(() => {}); } catch { }
+        }
+        return { ok: true, sent };
     });
 }
 
 function summary(state) {
     const v = view(state);
-    return { rid: v.rid, title: v.title, state: v.state, ready: v.ready, total: v.total };
+    return { tab: v.tab, rid: v.rid, title: v.title, state: v.state, ready: v.ready, total: v.total };
 }
+
+// Ключ круга для действия: instanceId и, если задан, input.tab.
+const idOf = (instanceId, input) => tabId(instanceId, input?.tab ? String(input.tab) : "");
 
 export const actions = {
     // Повторный propose в тот же неотправленный круг сохраняет оценки (по
@@ -197,24 +278,28 @@ export const actions = {
             for (let k = 0; k < (g.pending ?? 0); k++) images.push({ path: null, label: g.labels?.[k] ?? "" });
             return { name: String(g.name), note: g.note ?? "", images };
         });
+        const id = idOf(instanceId, input);
         return serial(async () => {
-            const old = await load(session, instanceId);
+            const old = await load(session, id);
             const keep = old && old.status === "ждёт";
             const state = {
                 rid: keep ? old.rid : Date.now().toString(36), title: input.title, groups,
+                tab: input.tab ? String(input.tab) : "", tabTitle: input.tab_title ? String(input.tab_title) : "",
+                created: old?.created ?? new Date().toISOString(),
                 marks: keep ? old.marks : {}, groupComments: keep ? old.groupComments : {},
                 progress: keep ? old.progress : null,
                 status: "ждёт", at: new Date().toISOString(),
             };
-            await save(session, instanceId, state);
+            await save(session, id, state);
             return summary(state);
         });
     },
     // Дописать готовые (или будущие) файлы в группу: сначала занимаются
     // слоты без пути, остальное добавляется в конец; нет группы - создаётся.
     async add({ session, input, instanceId }) {
+        const id = idOf(instanceId, input);
         return serial(async () => {
-            const state = await load(session, instanceId);
+            const state = await load(session, id);
             if (!state) throw fail("no_round", "круга нет, сначала propose");
             let g = state.groups.find((x) => x.name === input.group);
             if (!g) { g = { name: String(input.group), note: "", images: [] }; state.groups.push(g); }
@@ -224,7 +309,7 @@ export const actions = {
                 if (free) { free.path = s.path; if (s.label) free.label = s.label; }
                 else g.images.push(s);
             }
-            await save(session, instanceId, state);
+            await save(session, id, state);
             return summary(state);
         });
     },
@@ -232,23 +317,31 @@ export const actions = {
     // сколько файлов круга уже есть на диске. Пустой вызов убирает срок и
     // подпись, счётчик остаётся, пока есть недорисованные кадры.
     async progress({ session, input, instanceId }) {
+        const id = idOf(instanceId, input);
+        const { tab, ...rest } = input ?? {};
         return serial(async () => {
-            const state = await load(session, instanceId);
+            const state = await load(session, id);
             if (!state) throw fail("no_round", "круга нет, сначала propose");
-            const empty = !Object.keys(input).length;
-            state.progress = empty ? null : { ...input, at: Date.now() };
-            await save(session, instanceId, state);
+            const empty = !Object.keys(rest).length;
+            state.progress = empty ? null : { ...rest, at: Date.now() };
+            await save(session, id, state);
             return summary(state);
         });
     },
-    async status({ session, instanceId }) {
+    async status({ session, input, instanceId }) {
+        // Без tab и без круга во вкладке по умолчанию - список вкладок.
+        if (!input?.tab) {
+            const tabs = await serial(() => tabsOf(session, instanceId));
+            if (tabs.length && !tabs.some((t) => t.key === ""))
+                return { tabs: tabs.map(({ state }) => summary(state)) };
+        }
         // Через очередь: иначе status, вызванный сразу за propose или add,
         // читает файл раньше, чем они его запишут.
-        const state = await serial(() => load(session, instanceId));
+        const state = await serial(() => load(session, idOf(instanceId, input)));
         if (!state) return { state: "пусто" };
         const v = view(state);
         return {
-            rid: v.rid, title: v.title, state: v.state, sentAt: v.sentAt, out: v.out, ready: v.ready, total: v.total,
+            tab: v.tab, rid: v.rid, title: v.title, state: v.state, sentAt: v.sentAt, out: v.out, ready: v.ready, total: v.total,
             groups: v.groups.map((g) => ({
                 name: g.name, comment: g.comment,
                 images: g.images.map((im) => ({ file: im.name, path: im.path, ready: im.ready,
@@ -256,21 +349,51 @@ export const actions = {
             })),
         };
     },
+    // Убрать вкладку из панели.
+    async close({ session, input, instanceId }) {
+        const id = idOf(instanceId, input);
+        return serial(async () => {
+            const path = storePath(session, id);
+            if (path) await rm(path, { force: true }); else delete memory[id];
+            return { ok: true, tab: input?.tab ?? "" };
+        });
+    },
 };
 
+// Круг страницы: ?i=<instanceId>&t=<tab>.
+const qid = (query) => tabId(query.i, query.t || "");
+
 export const routes = {
-    "/state": async ({ session, query }) => view(await load(session, query.i)),
+    // Вкладки панели для ярлыков: состояние, готовность, сколько отмечено.
+    "/tabs": async ({ session, query }) => {
+        const tabs = await tabsOf(session, query.i);
+        return tabs.map(({ key, state }) => {
+            const v = view(state), r = report(state);
+            return { key, title: v.tabTitle, state: v.state, ready: v.ready, total: v.total,
+                     progress: v.progress, rated: r.rated, touched: r.touched };
+        });
+    },
+    "/submit-all": async ({ session, query }) => submitAll(session, query.i),
+    "/close": async ({ session, query }) => serial(async () => {
+        const id = qid(query), state = await load(session, id);
+        if (state && state.status === "отправлен") {
+            const path = storePath(session, id);
+            if (path) await rm(path, { force: true }); else delete memory[id];
+        }
+        return { ok: true };
+    }),
+    "/state": async ({ session, query }) => view(await load(session, qid(query))),
     // Отдаётся только картинка из текущего круга, по номеру группы и
     // картинки: произвольный путь с диска через страницу не достать.
     "/img": async ({ session, query }) => {
-        const state = await load(session, query.i);
+        const state = await load(session, qid(query));
         const path = state?.groups?.[+query.g]?.images?.[+query.n]?.path;
         if (!path || !existsSync(path)) throw fail("no_image", "нет такой картинки");
         return { image: path };
     },
     // { rid, g, n?, rating?: "like"|null, hidden?: bool, comment? }; без n - комментарий группы.
     "/mark": async ({ session, query, body }) => serial(async () => {
-        const state = await load(session, query.i);
+        const state = await load(session, qid(query));
         if (!state || state.rid !== body.rid || state.status !== "ждёт") return { ok: false };
         const g = state.groups[body.g];
         if (!g) return { ok: false };
@@ -287,8 +410,8 @@ export const routes = {
             if (body.comment !== undefined) m.comment = String(body.comment);
             state.marks[key] = m;
         }
-        await save(session, query.i, state);
+        await save(session, qid(query), state);
         return { ok: true };
     }),
-    "/submit": async ({ session, query, body }) => submit(session, query.i, body),
+    "/submit": async ({ session, query, body }) => submit(session, qid(query), body),
 };
