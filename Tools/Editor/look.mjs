@@ -102,8 +102,14 @@ const RATING = { like: "нравится" };
 // ещё нет (кадр рисуется), или быть null (слот без имени, его заполнит add).
 // Оценки и комментарии держатся по пути файла, комментарии групп - по имени
 // группы: так они переживают и повторный propose, и дорисовку.
+// Референс (reference: true или подпись, начинающаяся с «Референс») -
+// образец для сравнения, а не вариант: приходит свёрнутым, в счёт оценок
+// не идёт, в отчёте помечен как референс.
 function slot(x) {
-    if (x && typeof x === "object") return { path: x.path ? String(x.path) : null, label: x.label ? String(x.label) : "" };
+    if (x && typeof x === "object") {
+        const label = x.label ? String(x.label) : "";
+        return { path: x.path ? String(x.path) : null, label, reference: !!x.reference || /^референс/i.test(label) };
+    }
     return { path: String(x), label: "" };
 }
 const markKey = (path) => (path ?? "").toLowerCase();
@@ -159,7 +165,7 @@ function view(state) {
                 gi, ii, path: s.path, label: s.label,
                 name: s.path ? basename(s.path) : (s.label || `кадр ${ii + 1}`),
                 ready: ok, v: ok ? Math.round(st.mtimeMs) : 0, alpha: ok && hasAlpha(s.path, st),
-                ...m, hidden: !!m.hidden,
+                ...m, reference: !!s.reference, hidden: m.hidden ?? !!s.reference,
             };
         }),
     }));
@@ -190,6 +196,12 @@ function report(state) {
         rows.push([g.name, "", "группа", "", g.comment, ""].map(cell).join("\t"));
         for (const im of g.images) {
             if (!im.ready) continue;  // недорисованные кадры оценить было нельзя
+            if (im.reference) {
+                if (im.rating || cell(im.comment)) touched = true;
+                rows.push([g.name, im.name, "референс", "", im.comment, im.path].map(cell).join("\t"));
+                msg.push(`- ${im.name} → референс` + (im.rating === "like" ? ", нравится" : "") + (cell(im.comment) ? `: ${cell(im.comment)}` : ""));
+                continue;
+            }
             total++;
             const rating = RATING[im.rating] ?? "—";
             if (im.rating === "like") rated++;
@@ -232,7 +244,7 @@ async function submit(session, id, body) {
         await finish(session, id, state, r);
         const head = `[Сравнение картинок] Мастер отправил «${state.title}»` +
             (state.tab ? ` (вкладка ${state.tab})` : "") + `: ${counts(r, state)}.`;
-        try { session?.send({ prompt: [head, ...r.msg].join("\n") }).catch(() => {}); } catch { }
+        try { session?.send({ prompt: [head, ...r.msg].join("\n"), mode: "immediate" }).catch(() => {}); } catch { }
         return view(state);
     });
 }
@@ -255,7 +267,7 @@ async function submitAll(session, instance) {
         }
         if (sent) {
             const head = `[Сравнение картинок] Мастер отправил пачку: ${sent} ${sent === 1 ? "вкладка" : sent < 5 ? "вкладки" : "вкладок"}.`;
-            try { session?.send({ prompt: [head, ...parts].join("\n") }).catch(() => {}); } catch { }
+            try { session?.send({ prompt: [head, ...parts].join("\n"), mode: "immediate" }).catch(() => {}); } catch { }
         }
         return { ok: true, sent };
     });
@@ -345,7 +357,7 @@ export const actions = {
             groups: v.groups.map((g) => ({
                 name: g.name, comment: g.comment,
                 images: g.images.map((im) => ({ file: im.name, path: im.path, ready: im.ready,
-                                                rating: RATING[im.rating] ?? "—", hidden: im.hidden, comment: im.comment ?? "" })),
+                                                rating: RATING[im.rating] ?? "—", hidden: im.hidden, reference: im.reference, comment: im.comment ?? "" })),
             })),
         };
     },
@@ -406,7 +418,8 @@ export const routes = {
             const m = { ...(state.marks[key] ?? {}) };
             if (m.rating === "hide") { m.rating = undefined; m.hidden = true; }
             if (body.rating !== undefined) m.rating = RATING[body.rating] ? body.rating : undefined;
-            if (body.hidden !== undefined) m.hidden = !!body.hidden || undefined;
+            // Хранится явно, и false тоже: развёрнутый референс должен остаться развёрнутым.
+            if (body.hidden !== undefined) m.hidden = !!body.hidden;
             if (body.comment !== undefined) m.comment = String(body.comment);
             state.marks[key] = m;
         }
