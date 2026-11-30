@@ -1,6 +1,6 @@
 ---
 name: remarkable-mods
-description: 'Моды на планшете Remarkable Paper Pro: как они устроены (XOVI, qmd, Vellum), как выключить все или часть, как вернуть сохранённый набор, где лежат копии модов. Use when installing, removing, disabling or restoring reMarkable mods, hunting a mod that misbehaves, or reading mod source.'
+description: 'Моды на планшете Remarkable Paper Pro: как они устроены (XOVI, qmd, Vellum), как выключить все или часть, как вернуть сохранённый набор, где лежат копии модов; старый reMarkable 2 и как сделать для планшетов книгу. Use when installing, removing, disabling or restoring reMarkable mods, hunting a mod that misbehaves, reading mod source, working with the old reMarkable 2, or building and uploading a book (PDF/EPUB) to a reMarkable.'
 ---
 
 ## Как устроено
@@ -172,8 +172,8 @@ licenses. Пресет `rM2 USB`, 10.11.99.1. Вход по ключу
 SSH прямо в `~/.local/share/remarkable/xochitl`:
 
 - **EPUB или PDF** - три файла с новым UUID: `<uuid>.epub` (или `.pdf`) как
-  есть; `<uuid>.content` с `{"fileType": "epub"}` (или `"pdf"`), а для
-  книг ещё настройки чтения как у Сенеки (см. ниже про вёрстку);
+  есть; `<uuid>.content` с `{"fileType": "epub"}` (или `"pdf"`, полный
+  вид - в «Книга для планшета» ниже);
   `<uuid>.metadata` с `"type": "DocumentType"`, `"parent": "<uuid папки>"`,
   `"visibleName"`, `"new": true`, `createdTime`/`lastModified` в мс строкой.
   Остальное (`.local`, `.pagedata`, разметку EPUB) xochitl достраивает сам;
@@ -213,30 +213,63 @@ Oscilograph, DM Guide и DM Workbook, две книги Сальватори. 27
 - Новая папка и перенос - см. выше. Несколько документов разом - собрать
   их файлы в tar и пролить одним потоком.
 
-Книги с ancientrome.ru собираются в EPUB своими скриптами, по файлу на
-книгу или письмо, с номером в начале имени, чтобы на планшете шло по
-порядку (римские цифры сортируются неправильно), и коротким заголовком
-словами перевода:
+### Книга для планшета, по шагам
+Так 29 ноября собран «Марк Аврелий», и Мастер его принял. Образец вёрстки -
+«Сенека»: её Мастер одобрил на планшете, новые книги делаются как она.
 
-- `Tools\Remarkable\marcus-aurelius.py` - «Размышления» Марка Аврелия, пер.
-  А. К. Гаврилова, 12 книг (`antlitr/mark-aur/libNN.htm`); собирает в
-  `%TEMP%\marcus\out` или `--out`. 29 ноября собраны в `Downloads\Марк Аврелий`.
-- `Tools\OneOff\seneca-letters.py` - письма Сенеки к Луцилию, им собрана
-  «Сенека» в 2026-м.
+1. **Скрипт-сборщик.** Своя книга - свой скрипт в `Tools\Remarkable`:
+   скачать текст, разобрать на главы, сверстать. Готовые образцы:
+   - `Tools\Remarkable\marcus-aurelius.py` - «Размышления» Марка
+     Аврелия, пер. А. К. Гаврилова, 12 книг с ancientrome.ru
+     (`antlitr/mark-aur/libNN.htm`). Без ключей собирает EPUB, с `--pdf` -
+     PDF; папка `--out`, по умолчанию `%TEMP%\marcus\out`;
+   - `Tools\OneOff\seneca-letters.py` - письма Сенеки к Луцилию, им собрана
+     «Сенека» в 2026-м (EPUB).
+   Новый сборщик берёт из `marcus-aurelius.py` функцию `build_pdf`, CSS и
+   шрифты, а свой пишет только разбор источника.
+2. **Файл на книгу или письмо**, имя «NN - заголовок»: номер арабскими
+   цифрами с нулём, чтобы на планшете шло по порядку (римские сортируются
+   неправильно), заголовок короткий, словами самого перевода. Стихи и
+   таблицы в источнике проверять глазами: на ancientrome.ru стихи бывают
+   свёрстаны таблицей и без починки рассыпаются (у Марка VII.38, 40, 41,
+   50).
+3. **Вёрстка - как у Сенеки:** абзац с красной строкой без отбивки, по
+   ширине; заголовок жирный по центру, под ним подзаголовок курсивом;
+   стихи слева с отступом. Шрифт Noto Serif, кегль 12,1 пт, шаг строки
+   16,5 пт, страница 445×594 пт (3:4, как экран), поля 31,7 пт и ещё 8 пт
+   справа. Эти числа сняты с PDF «Сенеки», а не придуманы.
+4. **Формат - готовый PDF, а не EPUB.** Шрифт EPUB выбирает прошивка, а не
+   книга: при первом открытии xochitl сам перегоняет EPUB в `<uuid>.pdf`.
+   Paper Pro 3.29 рисует Times New Roman как Noto Serif, rM2 3.30 - как EB
+   Garamond, мельче и другой формы; вшитый в EPUB `@font-face` rM2
+   игнорирует. «Сенека» на rM2 выглядит как надо только потому, что её PDF
+   свёрстан ещё на Paper Pro. Свой PDF (`fitz.Story`, шрифт подключён через
+   `@font-face` из `%LOCALAPPDATA%\Roll\fonts\NotoSerif`, лицензия OFL)
+   выглядит одинаково на обоих планшетах. Шрифтов нет - скачать Noto Serif
+   Regular, Italic, Bold, BoldItalic с Google Fonts в эту папку.
+5. **Проверка до заливки - глазами.** Отрисовать страницу своей книги рядом
+   со страницей «Сенеки» (`get_pixmap`, одна картинка на две страницы) и
+   сравнить кегль и плотность. PDF «Сенеки» берётся с rM2: найти UUID по
+   `visibleName` в `.metadata`, забрать `<uuid>.pdf` через `scp -O`.
+   Шрифт и кегль любого PDF показывает fitz `get_text('dict')`.
+6. **Заливка** - по SSH, как выше: на книгу три файла, все книги в один tar,
+   одним потоком, потом `systemctl restart xochitl`. Для PDF:
+   - `.content`: `{"fileType": "pdf", "coverPageNumber": 0, "orientation":
+     "portrait", "pageCount": N, "extraMetadata": {}, "margins": 0,
+     "textScale": 1}`;
+   - `.metadata`: `"type": "DocumentType"`, `"parent"` - UUID папки,
+     `"visibleName"` - имя без `.pdf`, `"new": true`, `"synced": false`,
+     `"metadatamodified": true`, `createdTime` и `lastModified` в мс строкой.
+7. **Прежнюю версию - в корзину**, не стирать: `"parent": "trash"` и
+   свежий `lastModified` в её `.metadata`, иначе облако вернёт дубли.
+8. **Сверка:** по `.metadata` в папке ровно по одному документу на книгу.
+   Последнее слово за Мастером: попросить открыть первую книгу и сказать,
+   тот ли шрифт. Готовые файлы класть и в `Downloads\<название>`.
 
-**Вёрстка книг - как у Сенеки**, её Мастер одобрил на планшете: Times New
-Roman, абзац с красной строкой 1,5em без отбивки, по ширине; заголовок
-жирный по центру, под ним подзаголовок курсивом; стихи слева с отступом.
-Новый сборщик берёт CSS оттуда, а не придумывает свой.
-
-Но размер шрифта, поля и межстрочный интервал Remarkable хранит не в EPUB, а
-в настройках чтения документа (`.content`: `margins`, `lineHeight`,
-`textScale`). Новый документ на rM2 получает поля 125 и интервал 100 и
-выглядит мельче Сенеки (у неё поля 100, интервал -1, то есть по CSS).
-Поэтому при заливке книги сразу пишем в `.content`: `"fontName": "",
-"lineHeight": -1, "margins": 100, "orientation": "portrait",
-"textAlignment": "justify", "textScale": 1`.
-
+Что не помогает, проверено 29 ноября, повторять не надо: вшивать шрифт в
+EPUB; править в `.content` EPUB настройки чтения (`margins`, `lineHeight`,
+`textScale`, `fontName`) - они двигают поля и интервал, но шрифт остаётся
+EB Garamond.
 Экраны для вёрстки документов, оба 4:3:
 
 | | пикселей | ppi | рабочая область |
