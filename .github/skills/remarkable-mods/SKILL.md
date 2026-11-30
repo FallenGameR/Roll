@@ -172,7 +172,8 @@ licenses. Пресет `rM2 USB`, 10.11.99.1. Вход по ключу
 SSH прямо в `~/.local/share/remarkable/xochitl`:
 
 - **EPUB или PDF** - три файла с новым UUID: `<uuid>.epub` (или `.pdf`) как
-  есть; `<uuid>.content` с `{"fileType": "epub"}` (или `"pdf"`);
+  есть; `<uuid>.content` с `{"fileType": "epub"}` (или `"pdf"`), а для
+  книг ещё настройки чтения как у Сенеки (см. ниже про вёрстку);
   `<uuid>.metadata` с `"type": "DocumentType"`, `"parent": "<uuid папки>"`,
   `"visibleName"`, `"new": true`, `createdTime`/`lastModified` в мс строкой.
   Остальное (`.local`, `.pagedata`, разметку EPUB) xochitl достраивает сам;
@@ -182,6 +183,12 @@ SSH прямо в `~/.local/share/remarkable/xochitl`:
   `<uuid>.content` с `{"tags": []}`.
 - **Перенос** - замена `parent` в `.metadata` документа.
 - После любой правки `systemctl restart xochitl`, иначе интерфейс не видит.
+- **rM2 синхронизируется с облаком reMarkable (служба `rm-sync`).** Стёртые
+  через `rm` файлы облако тут же возвращает: 29 ноября так получилось по две
+  копии каждой книги. Удалять только правкой `.metadata`: `"parent":
+  "trash"` и свежий `lastModified` (мс строкой), потом рестарт - удаление
+  уедет в облако, корзину Мастер чистит сам. Замена документа - новый
+  документ плюс старый в корзину, а не перезапись файлов.
 - Сверка - `Get-RemarkableDocument -Collection 'Alex/...'` (по SSH).
 
 Папки в корне по людям (Alex, Ivan, Liza, Matthew, Nina); всё Мастера
@@ -216,6 +223,19 @@ Oscilograph, DM Guide и DM Workbook, две книги Сальватори. 27
   `%TEMP%\marcus\out` или `--out`. 29 ноября собраны в `Downloads\Марк Аврелий`.
 - `Tools\OneOff\seneca-letters.py` - письма Сенеки к Луцилию, им собрана
   «Сенека» в 2026-м.
+
+**Вёрстка книг - как у Сенеки**, её Мастер одобрил на планшете: Times New
+Roman, абзац с красной строкой 1,5em без отбивки, по ширине; заголовок
+жирный по центру, под ним подзаголовок курсивом; стихи слева с отступом.
+Новый сборщик берёт CSS оттуда, а не придумывает свой.
+
+Но размер шрифта, поля и межстрочный интервал Remarkable хранит не в EPUB, а
+в настройках чтения документа (`.content`: `margins`, `lineHeight`,
+`textScale`). Новый документ на rM2 получает поля 125 и интервал 100 и
+выглядит мельче Сенеки (у неё поля 100, интервал -1, то есть по CSS).
+Поэтому при заливке книги сразу пишем в `.content`: `"fontName": "",
+"lineHeight": -1, "margins": 100, "orientation": "portrait",
+"textAlignment": "justify", "textScale": 1`.
 
 Экраны для вёрстки документов, оба 4:3:
 

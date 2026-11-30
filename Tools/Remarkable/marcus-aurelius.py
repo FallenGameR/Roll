@@ -114,13 +114,54 @@ def parse(page):
     return out
 
 
-CSS = """body { font-family: serif; line-height: 1.45; margin: 0 1em; }
-h1 { font-size: 1.3em; text-align: center; margin: 1em 0 .2em; }
-h2 { font-size: 1em; font-weight: normal; text-align: center; margin: 0 0 1.2em; }
-p { margin: 0 0 .7em; text-align: justify; text-indent: 0; }
-p.note { text-align: center; font-style: italic; }
-b.n { margin-right: .3em; }
+# Вёрстка та же, что у писем Сенеки (Tools\OneOff\seneca-letters.py): её
+# Мастер одобрил на планшете. Отличие одно - номер главы в начале абзаца.
+#
+# Шрифт вшит. Remarkable переводит EPUB в PDF своими шрифтами: Paper Pro
+# вместо Times New Roman ставил Noto Serif (так выглядит Сенека), а rM2 -
+# EB Garamond, у которого мелкие строчные, и тот же кегль кажется мельче.
+# Noto Serif (лицензия OFL) лежит в FONT_DIR, в книгу идёт урезанным до
+# латиницы, кириллицы и знаков препинания.
+FONT_DIR = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Roll", "fonts", "NotoSerif")
+FONTS = [("NotoSerif-Regular", "normal", "normal"), ("NotoSerif-Italic", "normal", "italic"),
+         ("NotoSerif-Bold", "bold", "normal"), ("NotoSerif-BoldItalic", "bold", "italic")]
+FONT_URL = "https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSerif/hinted/ttf/{}.ttf"
+FACES = "".join(f"@font-face {{ font-family: 'Noto Serif'; font-weight: {w}; font-style: {st}; "
+                f"src: url(fonts/{n}.ttf); }}\n" for n, w, st in FONTS)
+CSS = FACES + """\
+body { font-family: 'Noto Serif', serif; margin: 0 8pt 0 0; padding: 0; }
+h1 { font-size: 1.5em; font-weight: bold; text-align: center; margin: 1em 0 0.3em 0; page-break-after: avoid; }
+p.sub { text-align: center; font-style: italic; text-indent: 0; margin: 0 2em 1.5em 2em; }
+p { text-indent: 1.5em; margin: 0; text-align: justify; }
+p.place { text-align: center; font-style: italic; text-indent: 0; margin: 0 0 0.8em 0; }
+p.verse { text-indent: 0; text-align: left; margin: 0.6em 0 0.6em 2em; }
+b.n { font-weight: bold; }
 """
+
+
+_subset = {}
+
+
+def font_bytes(name):
+    """Шрифт, урезанный до нужных знаков; качается, если его нет в FONT_DIR."""
+    if name in _subset:
+        return _subset[name]
+    from fontTools import subset
+    os.makedirs(FONT_DIR, exist_ok=True)
+    src = os.path.join(FONT_DIR, name + ".ttf")
+    if not os.path.exists(src):
+        urllib.request.urlretrieve(FONT_URL.format(name), src)
+    opts = subset.Options()
+    opts.layout_features = ["*"]
+    font = subset.load_font(src, opts)
+    sub = subset.Subsetter(opts)
+    sub.populate(unicodes=list(range(0x20, 0x250)) + list(range(0x400, 0x530)) + list(range(0x2000, 0x2070)) + [0x2116])
+    sub.subset(font)
+    path = os.path.join(tempfile.gettempdir(), name + ".subset.ttf")
+    subset.save_font(font, path, opts)
+    with open(path, "rb") as f:
+        _subset[name] = f.read()
+    return _subset[name]
 
 
 def build(n, out_dir):
@@ -128,12 +169,18 @@ def build(n, out_dir):
     title = TITLES[n]
     name = f"{n:02d} - {title}"
     book_title = f"Марк Аврелий. Наедине с собой. Книга {ROMAN[n]}"
-    parts = [f"<h1>Книга {ROMAN[n]}</h1>", f"<h2>{html.escape(title)}</h2>"]
+    parts = [f"<h1>Книга {ROMAN[n]}</h1>", f'<p class="sub">{html.escape(title)}</p>']
     for it in items:
         if it[0] == "note":
-            parts.append(f'<p class="note">{it[1]}</p>')
+            parts.append(f'<p class="place">{it[1]}</p>')
         elif it[0] == "ch":
-            parts.append(f'<p><b class="n">{it[1]}.</b> {it[2]}</p>')
+            text = it[2]
+            # Глава-стихи (VII.38, 40, 41, 50): номер отдельной строкой, стих с отступом.
+            if "<br/>" in text and not re.search(r"[.!?…»]\s*\S", text.split("<br/>")[0]):
+                parts.append(f'<p><b class="n">{it[1]}.</b></p>')
+                parts.append(f'<p class="verse">{text}</p>')
+            else:
+                parts.append(f'<p><b class="n">{it[1]}.</b> {text}</p>')
         else:
             parts.append(f"<p>{it[1]}</p>")
     xhtml = ('<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n'
@@ -154,10 +201,11 @@ def build(n, out_dir):
            '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
            '<item id="css" href="style.css" media-type="text/css"/>'
            '<item id="text" href="text.xhtml" media-type="application/xhtml+xml"/>'
+           + "".join(f'<item id="f{i}" href="fonts/{f[0]}.ttf" media-type="font/ttf"/>' for i, f in enumerate(FONTS)) +
            '</manifest><spine><itemref idref="text"/></spine></package>')
     nav = ('<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n'
            '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><meta charset="utf-8"/><title>Оглавление</title></head>'
-           f'<body><nav epub:type="toc"><ol><li><a href="text.xhtml">{html.escape(name)}</a></li></ol></nav></body></html>')
+           f'<body><nav epub:type="toc"><ol><li><a href="text.xhtml">Книга {ROMAN[n]}</a></li></ol></nav></body></html>')
     container = ('<?xml version="1.0"?>\n<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
                  '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
     os.makedirs(out_dir, exist_ok=True)
@@ -169,8 +217,70 @@ def build(n, out_dir):
         z.writestr("OEBPS/nav.xhtml", nav, compress_type=zipfile.ZIP_DEFLATED)
         z.writestr("OEBPS/style.css", CSS, compress_type=zipfile.ZIP_DEFLATED)
         z.writestr("OEBPS/text.xhtml", xhtml, compress_type=zipfile.ZIP_DEFLATED)
+        for f in FONTS:
+            z.writestr(f"OEBPS/fonts/{f[0]}.ttf", font_bytes(f[0]), compress_type=zipfile.ZIP_DEFLATED)
+        lic = os.path.join(FONT_DIR, "OFL.txt")
+        if os.path.exists(lic):
+            z.write(lic, "OEBPS/fonts/OFL.txt", compress_type=zipfile.ZIP_DEFLATED)
     chapters = sum(1 for x in items if x[0] == "ch")
     return path, chapters
+
+
+# PDF под rM2. Его читалка EPUB всегда рисует своим EB Garamond, вшитый
+# шрифт игнорирует. Сенека выглядит иначе только потому, что её PDF
+# свёрстан ещё на Paper Pro (Noto Serif). Поэтому для rM2 книга идёт готовым
+# PDF с теми же числами, что у Сенеки: страница 445x594 пт, поля 31,7 пт,
+# кегль 12,1 пт, шаг строки 16,5 пт; справа ещё 8 пт, как margin у body.
+PAGE = (445, 594)
+MARGIN = 31.7
+
+
+def build_pdf(n, out_dir):
+    import fitz
+    items = parse(fetch(n))
+    title = TITLES[n]
+    name = f"{n:02d} - {title}"
+    parts = [f"<h1>Книга {ROMAN[n]}</h1>", f'<p class="sub">{html.escape(title)}</p>']
+    for it in items:
+        if it[0] == "note":
+            parts.append(f'<p class="place">{it[1]}</p>')
+        elif it[0] == "ch":
+            text = it[2]
+            if "<br/>" in text and not re.search(r"[.!?…»]\s*\S", text.split("<br/>")[0]):
+                parts.append(f'<p><b>{it[1]}.</b></p>')
+                parts.append(f'<p class="verse">{text}</p>')
+            else:
+                parts.append(f'<p><b>{it[1]}.</b> {text}</p>')
+        else:
+            parts.append(f"<p>{it[1]}</p>")
+    for f in FONTS:
+        font_bytes(f[0])
+    css = ("".join(f"@font-face {{ font-family: NotoSerif; font-weight: {w}; font-style: {st}; src: url({nm}.subset.ttf); }}\n"
+                   for nm, w, st in FONTS) +
+           "body { font-family: NotoSerif; font-size: 12.1pt; line-height: 16.5pt; margin: 0; }\n"
+           "h1 { font-size: 24.1pt; line-height: 30pt; font-weight: bold; text-align: center; margin: 0 0 6pt 0; }\n"
+           "p { text-indent: 18pt; margin: 0; text-align: justify; }\n"
+           "p.sub { text-align: center; font-style: italic; text-indent: 0; margin: 0 24pt 18pt 24pt; }\n"
+           "p.place { text-align: center; font-style: italic; text-indent: 0; margin: 0 0 10pt 0; }\n"
+           "p.verse { text-indent: 0; text-align: left; margin: 7pt 0 7pt 24pt; }\n")
+    story = fitz.Story(html="<body>" + "\n".join(parts) + "</body>", user_css=css,
+                       archive=fitz.Archive(tempfile.gettempdir()))
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, name + ".pdf")
+    writer = fitz.DocumentWriter(path)
+    rect = fitz.Rect(0, 0, *PAGE)
+    where = fitz.Rect(MARGIN, MARGIN, PAGE[0] - MARGIN - 8, PAGE[1] - MARGIN)
+    more = True
+    while more:
+        dev = writer.begin_page(rect)
+        more, _ = story.place(where)
+        story.draw(dev)
+        writer.end_page()
+    writer.close()
+    doc = fitz.open(path)
+    doc.set_metadata({"title": name, "author": "Марк Аврелий Антонин", "subject": "Наедине с собой. Перевод А. К. Гаврилова"})
+    doc.saveIncr()
+    return path, doc.page_count
 
 
 def main():
@@ -179,10 +289,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("books", nargs="*", type=int)
     ap.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "marcus", "out"))
+    ap.add_argument("--pdf", action="store_true", help="готовый PDF для rM2 вместо EPUB")
     a = ap.parse_args()
     for n in a.books or range(1, 13):
-        path, chapters = build(n, a.out)
-        print(f"{os.path.basename(path)}  глав {chapters}")
+        if a.pdf:
+            path, pages = build_pdf(n, a.out)
+            print(f"{os.path.basename(path)}  страниц {pages}")
+        else:
+            path, chapters = build(n, a.out)
+            print(f"{os.path.basename(path)}  глав {chapters}")
 
 
 if __name__ == "__main__":
