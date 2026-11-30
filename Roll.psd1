@@ -29,6 +29,7 @@
         'Sync-WinampPlaylist',
         'Start-WinampPlaylist',
         'Get-PngPrompt',
+        'New-PrintSheet',
         'Get-ExeIcon',
         'Invoke-DiceRoll',
         'Install-Dictation',
