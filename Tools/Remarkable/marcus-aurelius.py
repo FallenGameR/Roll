@@ -1,0 +1,189 @@
+# -*- coding: utf-8 -*-
+"""«Размышления» Марка Аврелия с ancientrome.ru в EPUB для Remarkable, по файлу на книгу.
+
+Использование:
+    python marcus-aurelius.py              # все двенадцать книг
+    python marcus-aurelius.py 2 5          # выборочно
+    python marcus-aurelius.py --out DIR    # куда класть, по умолчанию %TEMP%\\marcus\\out
+
+Книга N лежит на https://ancientrome.ru/antlitr/mark-aur/libNN.htm, перевод
+А. К. Гаврилова, страница в windows-1251. Глава - абзац вида
+<p><a name="N">N.</a> текст</p>; приписки вроде «Писано в области квадов
+близ Грана» - абзац по центру.
+
+Номера глав остаются жирными: на «Размышления» ссылаются как IV.3, и номер
+нужен, чтобы найти место. Стихотворные цитаты сайт верстает таблицей
+(книга VII), они становятся абзацем со строками через перенос. Имя файла -
+"02 - краткое содержание.epub": номер арабский с нулём, чтобы сортировалось,
+и о чём книга из TITLES, словами перевода (II.1, III.10, IV.3, V.1, VI.30,
+VII.21, VIII.47, IX.1, X.16, XI.18, XII.36). Remarkable берёт имя документа
+из имени файла.
+
+Сделан по образцу Tools\\OneOff\\seneca-letters.py.
+"""
+import argparse
+import html
+import os
+import re
+import sys
+import tempfile
+import urllib.request
+import uuid
+import zipfile
+
+URL = "https://ancientrome.ru/antlitr/mark-aur/lib{:02d}.htm"
+ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"]
+
+TITLES = {
+    1: "Кому чем обязан",
+    2: "С утра готовься к дурным людям",
+    3: "Живём только в настоящем",
+    4: "Уединяйся в себе",
+    5: "Просыпайся на человеческое дело",
+    6: "Гляди, не оцезарься",
+    7: "Недалеко забвение",
+    8: "Досаждает не вещь, а суждение о ней",
+    9: "Несправедливый нечестив",
+    10: "Не рассуждай о достойном человеке, будь им",
+    11: "Девять положений против гнева",
+    12: "Уходи с подмостков без обиды",
+}
+
+
+def fetch(n):
+    req = urllib.request.Request(URL.format(n), headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read().decode("cp1251")
+
+
+def inline(s):
+    s = s.replace("\u00ad", "")
+    s = re.sub(r"(?i)<br\s*/?>", " ", s)
+    s = re.sub(r"(?i)<(/?)(i|em)>", r"<\1i>", s)
+    s = re.sub(r"(?i)<(/?)(b|strong)>", r"<\1b>", s)
+    s = re.sub(r"(?i)<(?!/?[ib]>)[^>]+>", "", s)
+    s = html.unescape(s)
+    s = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    s = re.sub(r"&lt;(/?[ib])&gt;", r"<\1>", s)
+    s = re.sub(r"[ \t\r\n]+", " ", s).strip()
+    return re.sub(r"\s*\x01\s*", "<br/>", s)
+
+
+def verse(m):
+    """Стихотворная цитата свёрстана таблицей: номер главы в первой ячейке,
+    строки стиха по ячейкам. Становится абзацем, строки через перенос."""
+    rows = re.findall(r"(?is)<tr>(.*?)</tr>", m.group(1))
+    anchor, lines = "", []
+    for row in rows:
+        cells = re.findall(r"(?is)<td[^>]*>(.*?)</td>", row)
+        for c in cells:
+            a = re.search(r'(?is)<a name="(\d+)">', c)
+            if a and not anchor:
+                anchor = f'<a name="{a.group(1)}">{a.group(1)}.</a>'
+                continue
+            text = re.sub(r"(?is)<[^>]+>", "", c).strip()
+            if text:
+                lines.append(c.strip())
+    return "<p>" + anchor + " " + "\x01".join(lines) + "</p>"
+
+
+def parse(page):
+    """Список абзацев: ("note", текст) для приписок по центру, ("ch", номер, текст) для глав."""
+    page = re.sub(r"(?is)(?:<p>\s*)?<table align=\s*\"center\"[^>]*>(.*?)</table>(?:\s*</p>)?", verse, page)
+    start = page.find('<a name="1">')
+    if start < 0:
+        raise ValueError("не нашла первую главу")
+    head = page[:start]
+    notes = [inline(m) for m in re.findall(r'(?is)<p align="center">([^<]*(?:<(?!/p)[^<]*)*)</p>', head)]
+    notes = [n for n in notes if n and not re.fullmatch(r"[\d\s]+", n)]
+    out = [("note", n) for n in notes]
+    body = page[page.rfind("<p", 0, start):]
+    for m in re.finditer(r'(?is)<p(?:\s[^>]*)?>(.*?)</p>', body):
+        chunk = m.group(1)
+        num = re.match(r'(?is)\s*<a name="(\d+)">\s*\d+\.?(?:&nbsp;|\s)*</a>(.*)', chunk)
+        if num:
+            out.append(("ch", int(num.group(1)), inline(num.group(2))))
+        elif out and out[-1][0] == "ch":
+            text = inline(chunk)
+            if text:
+                out.append(("p", text))
+        if re.search(r"(?i)<hr", body[m.end():m.end() + 40]):
+            break
+    if not any(x[0] == "ch" for x in out):
+        raise ValueError("главы не разобраны")
+    return out
+
+
+CSS = """body { font-family: serif; line-height: 1.45; margin: 0 1em; }
+h1 { font-size: 1.3em; text-align: center; margin: 1em 0 .2em; }
+h2 { font-size: 1em; font-weight: normal; text-align: center; margin: 0 0 1.2em; }
+p { margin: 0 0 .7em; text-align: justify; text-indent: 0; }
+p.note { text-align: center; font-style: italic; }
+b.n { margin-right: .3em; }
+"""
+
+
+def build(n, out_dir):
+    items = parse(fetch(n))
+    title = TITLES[n]
+    name = f"{n:02d} - {title}"
+    book_title = f"Марк Аврелий. Наедине с собой. Книга {ROMAN[n]}"
+    parts = [f"<h1>Книга {ROMAN[n]}</h1>", f"<h2>{html.escape(title)}</h2>"]
+    for it in items:
+        if it[0] == "note":
+            parts.append(f'<p class="note">{it[1]}</p>')
+        elif it[0] == "ch":
+            parts.append(f'<p><b class="n">{it[1]}.</b> {it[2]}</p>')
+        else:
+            parts.append(f"<p>{it[1]}</p>")
+    xhtml = ('<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n'
+             '<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="ru"><head><meta charset="utf-8"/>'
+             f'<title>{html.escape(book_title)}</title><link rel="stylesheet" href="style.css"/></head>'
+             "<body>" + "\n".join(parts) + "</body></html>")
+    uid = str(uuid.uuid5(uuid.NAMESPACE_URL, URL.format(n)))
+    opf = ('<?xml version="1.0" encoding="utf-8"?>\n'
+           '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">'
+           '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+           f'<dc:identifier id="id">urn:uuid:{uid}</dc:identifier>'
+           f"<dc:title>{html.escape(name)}</dc:title>"
+           "<dc:creator>Марк Аврелий Антонин</dc:creator>\n"
+           "<dc:contributor>Перевод А. К. Гаврилова</dc:contributor>"
+           "<dc:language>ru</dc:language>"
+           '<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>'
+           "</metadata><manifest>"
+           '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+           '<item id="css" href="style.css" media-type="text/css"/>'
+           '<item id="text" href="text.xhtml" media-type="application/xhtml+xml"/>'
+           '</manifest><spine><itemref idref="text"/></spine></package>')
+    nav = ('<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n'
+           '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><meta charset="utf-8"/><title>Оглавление</title></head>'
+           f'<body><nav epub:type="toc"><ol><li><a href="text.xhtml">{html.escape(name)}</a></li></ol></nav></body></html>')
+    container = ('<?xml version="1.0"?>\n<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                 '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, name + ".epub")
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        z.writestr("META-INF/container.xml", container, compress_type=zipfile.ZIP_DEFLATED)
+        z.writestr("OEBPS/content.opf", opf, compress_type=zipfile.ZIP_DEFLATED)
+        z.writestr("OEBPS/nav.xhtml", nav, compress_type=zipfile.ZIP_DEFLATED)
+        z.writestr("OEBPS/style.css", CSS, compress_type=zipfile.ZIP_DEFLATED)
+        z.writestr("OEBPS/text.xhtml", xhtml, compress_type=zipfile.ZIP_DEFLATED)
+    chapters = sum(1 for x in items if x[0] == "ch")
+    return path, chapters
+
+
+def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("books", nargs="*", type=int)
+    ap.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "marcus", "out"))
+    a = ap.parse_args()
+    for n in a.books or range(1, 13):
+        path, chapters = build(n, a.out)
+        print(f"{os.path.basename(path)}  глав {chapters}")
+
+
+if __name__ == "__main__":
+    main()
