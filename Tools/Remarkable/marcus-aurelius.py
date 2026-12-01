@@ -122,10 +122,9 @@ def parse(page):
 # EB Garamond, у которого мелкие строчные, и тот же кегль кажется мельче.
 # Noto Serif (лицензия OFL) лежит в FONT_DIR, в книгу идёт урезанным до
 # латиницы, кириллицы и знаков препинания.
-FONT_DIR = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Roll", "fonts", "NotoSerif")
-FONTS = [("NotoSerif-Regular", "normal", "normal"), ("NotoSerif-Italic", "normal", "italic"),
-         ("NotoSerif-Bold", "bold", "normal"), ("NotoSerif-BoldItalic", "bold", "italic")]
-FONT_URL = "https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSerif/hinted/ttf/{}.ttf"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from booklib import FONT_DIR, FONTS, font_bytes, render_pdf  # noqa: E402
+
 FACES = "".join(f"@font-face {{ font-family: 'Noto Serif'; font-weight: {w}; font-style: {st}; "
                 f"src: url(fonts/{n}.ttf); }}\n" for n, w, st in FONTS)
 CSS = FACES + """\
@@ -138,30 +137,6 @@ p.verse { text-indent: 0; text-align: left; margin: 0.6em 0 0.6em 2em; }
 b.n { font-weight: bold; }
 """
 
-
-_subset = {}
-
-
-def font_bytes(name):
-    """Шрифт, урезанный до нужных знаков; качается, если его нет в FONT_DIR."""
-    if name in _subset:
-        return _subset[name]
-    from fontTools import subset
-    os.makedirs(FONT_DIR, exist_ok=True)
-    src = os.path.join(FONT_DIR, name + ".ttf")
-    if not os.path.exists(src):
-        urllib.request.urlretrieve(FONT_URL.format(name), src)
-    opts = subset.Options()
-    opts.layout_features = ["*"]
-    font = subset.load_font(src, opts)
-    sub = subset.Subsetter(opts)
-    sub.populate(unicodes=list(range(0x20, 0x250)) + list(range(0x400, 0x530)) + list(range(0x2000, 0x2070)) + [0x2116])
-    sub.subset(font)
-    path = os.path.join(tempfile.gettempdir(), name + ".subset.ttf")
-    subset.save_font(font, path, opts)
-    with open(path, "rb") as f:
-        _subset[name] = f.read()
-    return _subset[name]
 
 
 def build(n, out_dir):
@@ -226,17 +201,8 @@ def build(n, out_dir):
     return path, chapters
 
 
-# PDF под rM2. Его читалка EPUB всегда рисует своим EB Garamond, вшитый
-# шрифт игнорирует. Сенека выглядит иначе только потому, что её PDF
-# свёрстан ещё на Paper Pro (Noto Serif). Поэтому для rM2 книга идёт готовым
-# PDF с теми же числами, что у Сенеки: страница 445x594 пт, поля 31,7 пт,
-# кегль 12,1 пт, шаг строки 16,5 пт; справа ещё 8 пт, как margin у body.
-PAGE = (445, 594)
-MARGIN = 31.7
-
-
+# PDF под rM2: вёрстка и шрифт в booklib.py.
 def build_pdf(n, out_dir):
-    import fitz
     items = parse(fetch(n))
     title = TITLES[n]
     name = f"{n:02d} - {title}"
@@ -253,34 +219,10 @@ def build_pdf(n, out_dir):
                 parts.append(f'<p><b>{it[1]}.</b> {text}</p>')
         else:
             parts.append(f"<p>{it[1]}</p>")
-    for f in FONTS:
-        font_bytes(f[0])
-    css = ("".join(f"@font-face {{ font-family: NotoSerif; font-weight: {w}; font-style: {st}; src: url({nm}.subset.ttf); }}\n"
-                   for nm, w, st in FONTS) +
-           "body { font-family: NotoSerif; font-size: 12.1pt; line-height: 16.5pt; margin: 0; }\n"
-           "h1 { font-size: 24.1pt; line-height: 30pt; font-weight: bold; text-align: center; margin: 0 0 6pt 0; }\n"
-           "p { text-indent: 18pt; margin: 0; text-align: justify; }\n"
-           "p.sub { text-align: center; font-style: italic; text-indent: 0; margin: 0 24pt 18pt 24pt; }\n"
-           "p.place { text-align: center; font-style: italic; text-indent: 0; margin: 0 0 10pt 0; }\n"
-           "p.verse { text-indent: 0; text-align: left; margin: 7pt 0 7pt 24pt; }\n")
-    story = fitz.Story(html="<body>" + "\n".join(parts) + "</body>", user_css=css,
-                       archive=fitz.Archive(tempfile.gettempdir()))
-    os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, name + ".pdf")
-    writer = fitz.DocumentWriter(path)
-    rect = fitz.Rect(0, 0, *PAGE)
-    where = fitz.Rect(MARGIN, MARGIN, PAGE[0] - MARGIN - 8, PAGE[1] - MARGIN)
-    more = True
-    while more:
-        dev = writer.begin_page(rect)
-        more, _ = story.place(where)
-        story.draw(dev)
-        writer.end_page()
-    writer.close()
-    doc = fitz.open(path)
-    doc.set_metadata({"title": name, "author": "Марк Аврелий Антонин", "subject": "Наедине с собой. Перевод А. К. Гаврилова"})
-    doc.saveIncr()
-    return path, doc.page_count
+    pages = render_pdf("\n".join(parts), path, name, "Марк Аврелий Антонин",
+                       "Наедине с собой. Перевод А. К. Гаврилова")
+    return path, pages
 
 
 def main():
