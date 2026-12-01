@@ -120,6 +120,8 @@ SPEECHES = [
 LETTER_FIRST = 1345960001
 FRAGMENTS = [1345970001 + i for i in range(16)]
 BUNDLE_MIN, BUNDLE_MAX = 15, 40
+# С письма 916 издание собирает письма, датированные приблизительно (61-43 гг.).
+UNDATED_FROM = 916
 
 
 def fetch(page_id):
@@ -147,7 +149,7 @@ NOTE_STAR = re.compile(r'(?is)<a href="#n(\w+)"[^>]*>\s*\*\s*</a>')
 
 def clean(s, notes=None):
     """Строчная разметка: оставить i, b, br; сноску заменить примечанием."""
-    s = s.replace("\u00ad", "")
+    s = s.replace("\u00ad", "").replace("&shy;", "")
     if notes is not None:
         s = NOTE_SPAN.sub(lambda m: f"{m.group(2)}\x04{m.group(1)}\x05", s)
         s = NOTE_REF.sub(lambda m: f"\x04{m.group(1)}\x05", s)
@@ -181,7 +183,11 @@ def parse_notes(page):
     if i < 0:
         return notes
     prim = page[i:page.find('<div class="ignored">', i)]
-    for m in re.finditer(r'(?is)<li id="?n(\d+)"?>(.*?)(?=<li id=|</div>|$)', prim):
+    # Нынешняя разметка - <li id="nN">, в снимках 2015-2018 годов из веб-архива
+    # - <p><sup><a href="#tN" name="nN">N</a></sup>...</p>.
+    found = list(re.finditer(r'(?is)<li id="?n(\w+)"?>(.*?)(?=<li id=|</div>|$)', prim)) or \
+        list(re.finditer(r'(?is)<p>\s*<sup><a href="#t\w+" name="?n(\w+)"?>\w+</a></sup>(.*?)</p>', prim))
+    for m in found:
         text = re.sub(r"(?is)^\s*<sup>.*?</sup>", "", m.group(2))
         text = re.sub(r"(?is)</li>\s*$", "", text.strip())
         text = clean(text)
@@ -215,8 +221,8 @@ def body(page, letter=False):
     e = page.find('<div class="ignored">', s)
     if s < 0 or e < 0:
         raise ValueError("не нашла текст на странице")
-    t = page[s + len('<div class="otext">'):e]
-    first = re.search(r'<a name="0*1">', t)
+    t = page[s + len('<div class="otext">'):e].replace("&shy;", "")
+    first = re.search(r'<a name="?0*1"?>', t)
     if first and not letter:
         cut = t.rfind("<div class=hr>", 0, first.start())
         if cut >= 0:
@@ -229,7 +235,7 @@ def body(page, letter=False):
         t = re.sub(r"(?is)<h3>(.*?)</h3>", lambda m: f"\n<h2>{clean(m.group(1))}</h2>\n", t)
         t = re.sub(r"(?is)<div class=\"?h7\"?>(.*?)</div>", lambda m: f'\n<p class="ref" data-c>{clean(m.group(1))}</p>\n', t)
         t = re.sub(r"(?is)<h4>(.*?)</h4>", lambda m: f'\n<p class="date" data-c>{clean(m.group(1), notes)}</p>\n', t)
-        t = re.sub(r"(?is)<blockquote>(.*?)</blockquote>", lambda m: f'\n<p class="greet" data-c>{clean(m.group(1), notes)}</p>\n', t)
+        t = re.sub(r"(?is)<blockquote>(.*?)</(?:blockquote|p)>", lambda m: f'\n<p class="greet" data-c>{clean(m.group(1), notes)}</p>\n', t)
     t = re.sub(r"(?is)<h[34]>(.*?)</h[34]>|<div class=\"?h4\"?>(.*?)</div>",
                lambda m: f"\n<h4>{clean(m.group(1) or m.group(2))}</h4>\n", t)
     t = re.sub(r"(?is)<center>(.*?)</center>", lambda m: f'\n<p class="center" data-c>{clean(m.group(1), notes)}</p>\n', t)
@@ -250,7 +256,7 @@ def body(page, letter=False):
             continue
         cls = re.search(r'class="?(\w+)', attrs)
         cls = cls.group(1) if cls else ""
-        text = inner if "data-c" in attrs else clean(inner, notes)
+        text = inner.split("</p>")[0].strip() if "data-c" in attrs else clean(inner, notes)
         if not text:
             continue
         if cls in ("verse", "citaut", "center", "cit", "p0", "ref", "date", "greet"):
@@ -319,7 +325,8 @@ def build_letters(out):
 
     bundles, cur = [], []
     for item in letters:
-        if cur and (len(cur) >= BUNDLE_MAX or (item[1] != cur[-1][1] and len(cur) >= BUNDLE_MIN)):
+        if cur and (len(cur) >= BUNDLE_MAX or item[0] == UNDATED_FROM or
+                    (item[1] != cur[-1][1] and len(cur) >= BUNDLE_MIN)):
             bundles.append(cur)
             cur = []
         cur.append(item)
@@ -330,9 +337,12 @@ def build_letters(out):
     for n, b in enumerate(bundles, 1):
         y0, y1 = b[0][1], b[-1][1]
         years = f"{y0} г." if y0 == y1 else f"{y0}–{y1} гг."
+        if b[0][0] >= UNDATED_FROM:
+            years = "без точной даты"
         label = f"{years}, письма {b[0][0]}–{b[-1][0]}"
         path = os.path.join(out, "Письма", f"{n:02d} - {label}.pdf")
-        parts = head("Письма", f"{years} до н. э., письма {b[0][0]}–{b[-1][0]}")
+        era = "" if b[0][0] >= UNDATED_FROM else " до н. э."
+        parts = head("Письма", f"{years}{era}, письма {b[0][0]}–{b[-1][0]}")
         for _, _, p in b:
             parts += p
         made.append((path, render_pdf("\n".join(parts), path, f"Письма, {label}", AUTHOR, "Письма")))
