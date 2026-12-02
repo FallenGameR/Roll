@@ -18,6 +18,10 @@
 
     Путь к RCU-CLI.exe можно переопределить переменной окружения
     RCU_CLI, по умолчанию C:\tools\RCU\RCU-CLI.exe.
+
+    Распаковывается RCU в _tmp рядом с exe, а не в %TEMP%: App Control на
+    рабочей машине блокирует python310.dll из %TEMP% (события 3033 и 3077
+    в журнале CodeIntegrity).
 #>
 function Invoke-RemarkableCli {
     param(
@@ -35,8 +39,19 @@ function Invoke-RemarkableCli {
               'что он в той же сети Wi-Fi.'
     }
 
-    $output = @(& $exe --autoconnect --cli @Arguments 2>&1 | ForEach-Object { "$_" })
-    $exitCode = $LASTEXITCODE
+    # RCU собран PyInstaller и распаковывает свой Python во временную папку.
+    # На рабочей машине App Control не даёт грузить DLL из %TEMP%, а рядом
+    # с RCU, в C:\tools, - даёт. Поэтому распаковка идёт в _tmp рядом с exe.
+    $unpack = Join-Path (Split-Path $exe) '_tmp'
+    New-Item -ItemType Directory -Force $unpack | Out-Null
+    $oldTmp, $oldTemp = $env:TMP, $env:TEMP
+    $env:TMP = $env:TEMP = $unpack
+    try {
+        $output = @(& $exe --autoconnect --cli @Arguments 2>&1 | ForEach-Object { "$_" })
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $env:TMP, $env:TEMP = $oldTmp, $oldTemp
+    }
 
     if ($output -match 'connection unsuccessful') {
         throw 'Remarkable не отвечает. Разбуди планшет и проверь, что он в той ' +

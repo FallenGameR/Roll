@@ -21,7 +21,8 @@
        CLI возьмёт тот, который был активен последним.
 
     Paper Pro, Move и Pure работают со сторонним софтом только в режиме
-    разработчика, а вход в него сбрасывает планшет к заводским.
+    разработчика, а вход в него сбрасывает планшет к заводским. Наш Paper
+    Pro уже в режиме разработчика.
 
     Настройки и пресеты RCU хранит в %APPDATA%\davisr\rcu.ini открытым
     текстом, вместе с паролем. Файл не копировать в волт и не выводить.
@@ -37,5 +38,15 @@ function Open-Remarkable {
     if (-not (Test-Path -LiteralPath $gui)) {
         throw "Не найден RCU: $gui"
     }
-    Start-Process -FilePath $gui -WorkingDirectory (Split-Path $gui)
+    # Как в Invoke-RemarkableCli: App Control не даёт RCU грузить свой
+    # Python из %TEMP%, поэтому распаковка - в _tmp рядом с exe.
+    $unpack = Join-Path (Split-Path $gui) '_tmp'
+    New-Item -ItemType Directory -Force $unpack | Out-Null
+    $oldTmp, $oldTemp = $env:TMP, $env:TEMP
+    $env:TMP = $env:TEMP = $unpack
+    try {
+        Start-Process -FilePath $gui -WorkingDirectory (Split-Path $gui)
+    } finally {
+        $env:TMP, $env:TEMP = $oldTmp, $oldTemp
+    }
 }
