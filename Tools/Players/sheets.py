@@ -329,12 +329,14 @@ SHEETS = {
         "Друидический язык": dru("feature.druidic"),
         "Дух дикого огня": dru("circle.wildfire"),
         "Магия друида": dru("feature.spellcasting"),
-    }, tail=prepare_block("druid", 1)),
+    }, tail=prepare_block("druid", 2)),
 
     "Эдрик": lambda: sheet("Эдрик", "ranger", HUMAN_RACE, {
         "Избранный враг": ran("feature.favored-enemy"),
+        "Изначальная осведомлённость": ran("feature.primal-awareness"),
         "Исследователь": ran("feature.natural-explorer"),
         "Магия следопыта": ran("feature.spellcasting"),
+        "Сокрушитель орд": ran("archetype.hunter"),
         "Сражение вслепую": ran("feature.fighting-style"),
     }, tail=prepare_block("ranger", 1, LEARN)),
 
@@ -351,6 +353,10 @@ SHEETS = {
     }, tail=prepare_block("paladin", 1)),
 
     "Эйра": lambda: sheet("Эйра", "bard", ELF_RACE, {
+        "Боевой стиль": bard("college.swords"),
+        "Владения коллегии мечей": bard("college.swords"),
+        "Компетентность": bard("feature.expertise"),
+        "Росчерк клинка": bard("college.swords"),
         "Магическое вдохновение": bard("feature.magical-inspiration"),
         "Магия барда": bard("feature.spellcasting"),
         "Мастер на все руки": bard("feature.jack-of-all-trades"),
@@ -358,7 +364,7 @@ SHEETS = {
         "Песнь отдыха": bard("feature.song-of-rest"),
         "Транс": ELF_RACE,
         "Вдохновение барда": bard("feature.bardic-inspiration"),
-    }, tail=prepare_block("bard", 1, LEARN), item_notes={
+    }, tail=prepare_block("bard", 2, LEARN), item_notes={
         "Свиток заклинания (2 уровень)": "На свитке [[find-traps|Поиск ловушек]]. Бард его не прочтёт, "
                                          "прочтут Кали и Эдрик.",
     }),
@@ -366,15 +372,19 @@ SHEETS = {
     "Ириван": lambda: sheet("Ириван", "sorcerer", HALF_ELF_RACE, {
         "Волна дикой магии": sor("origin.wild-magic"),
         "Магия чародея": sor("feature.spellcasting"),
+        "Метамагия": sor("feature.metamagic"),
         "Наследие фей": HALF_ELF_RACE,
         "Поток хаоса": sor("origin.wild-magic"),
         "Источник магии": sor("feature.font-of-magic"),
-    }, tail=prepare_block("sorcerer", 1, LEARN)),
+    }, tail=prepare_block("sorcerer", 2, LEARN)),
 
     "Калиостро": lambda: sheet("Калиостро", "rogue", TIEFLING_RACE, {
         "Адская стойкость": TIEFLING,
         "Адское наследие": TIEFLING,
+        "Мастер интриг": rog("archetype.mastermind"),
+        "Мастер тактики": rog("archetype.mastermind"),
         "Скрытая атака": rog("feature.sneak-attack"),
+        "Точное прицеливание": rog("feature.steady-aim"),
         "Экспертиза": rog("feature.expertise"),
         "Хитрое действие": rog("feature.cunning-action"),
     }, item_notes={

@@ -386,11 +386,17 @@ export const routes = {
         });
     },
     "/submit-all": async ({ session, query }) => submitAll(session, query.i),
+    // Отправленную вкладку убирает молча. Ждущую - тоже убирает, но сообщает
+    // сессии, что Мастер закрыл её без оценки: ждать ответа больше незачем.
     "/close": async ({ session, query }) => serial(async () => {
         const id = qid(query), state = await load(session, id);
-        if (state && state.status === "отправлен") {
-            const path = storePath(session, id);
-            if (path) await rm(path, { force: true }); else delete memory[id];
+        if (!state) return { ok: true };
+        const path = storePath(session, id);
+        if (path) await rm(path, { force: true }); else delete memory[id];
+        if (state.status !== "отправлен") {
+            const msg = `[Сравнение картинок] Мастер закрыл «${state.tabTitle || state.title}»` +
+                (state.tab ? ` (вкладка ${state.tab})` : "") + " без оценки.";
+            try { session?.send({ prompt: msg, mode: "immediate" }).catch(() => {}); } catch { }
         }
         return { ok: true };
     }),

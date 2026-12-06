@@ -220,7 +220,7 @@ async function pollTabs(){
     else { st = t.rated ? `ждёт · ✓${t.rated}` : "ждёт оценки"; cls = "wait"; }
     return `<span class="tab${t.key === TAB ? " on" : ""}" data-t="${esc(t.key)}" title="${esc(t.title)}">${esc(t.title)}` +
       `<span class="st ${cls}">${esc(st)}</span>` +
-      (t.state !== "ждёт" ? `<button class="x" title="убрать вкладку">✕</button>` : "") + `</span>`;
+      `<button class="x" title="${t.state !== "ждёт" ? "убрать вкладку" : "закрыть без оценки"}">✕</button></span>`;
   }).join("");
   const send = document.getElementById("send");
   if (send && !send.disabled) send.textContent = sendLabel();
