@@ -122,10 +122,12 @@ def render_pdf(body_html, path, title, author, subject, toc=(1, 2, 4)):
 XOCHITL = "/home/root/.local/share/remarkable/xochitl"
 
 
-def upload_tree(local_dir, parent, host="10.11.99.1"):
-    """Залить дерево папок с PDF на планшет по SSH: папка - коллекция, PDF -
-    документ, внутрь коллекции parent (UUID). Один tar потоком, потом
-    перезапуск xochitl. Вернуть [(путь, uuid)] созданного."""
+def upload_tree(local_dir, parent, host="10.11.99.1", folder=None, dry_run=None):
+    """Залить дерево папок с PDF и EPUB на планшет по SSH: папка - коллекция,
+    файл - документ, внутрь коллекции parent (UUID). С folder сначала
+    заводится коллекция с этим именем, и дерево ложится в неё. Один tar
+    потоком, потом перезапуск xochitl. dry_run - путь, куда положить tar
+    вместо заливки. Вернуть [(путь, uuid)] созданного."""
     import io
     import json
     import subprocess
@@ -150,28 +152,48 @@ def upload_tree(local_dir, parent, host="10.11.99.1"):
             "modified": True, "parent": parent_id, "pinned": False, "synced": False, "type": kind,
             "version": 0, "visibleName": name, "new": True}, ensure_ascii=False).encode())
 
-    def walk(folder, parent_id):
-        for entry in sorted(os.listdir(folder)):
-            full = os.path.join(folder, entry)
-            u = str(uuid.uuid4())
-            if os.path.isdir(full):
-                meta(u, entry, parent_id, "CollectionType")
-                add(u + ".content", b'{"tags": []}')
-                made.append((full, u))
-                walk(full, u)
-            elif entry.lower().endswith(".pdf"):
-                with open(full, "rb") as f:
-                    data = f.read()
-                pages = fitz.open(full).page_count
-                add(u + ".pdf", data)
-                add(u + ".content", json.dumps({
-                    "fileType": "pdf", "coverPageNumber": 0, "orientation": "portrait",
-                    "pageCount": pages, "extraMetadata": {}, "margins": 0, "textScale": 1}).encode())
-                meta(u, entry[:-4], parent_id, "DocumentType")
-                made.append((full, u))
+    def collection(name, parent_id, full):
+        u = str(uuid.uuid4())
+        meta(u, name, parent_id, "CollectionType")
+        add(u + ".content", b'{"tags": []}')
+        made.append((full, u))
+        return u
 
-    walk(local_dir, parent)
+    def walk(folder_path, parent_id):
+        for entry in sorted(os.listdir(folder_path)):
+            full = os.path.join(folder_path, entry)
+            ext = os.path.splitext(entry)[1].lower()
+            if os.path.isdir(full):
+                walk(full, collection(entry, parent_id, full))
+                continue
+            if ext not in (".pdf", ".epub"):
+                continue
+            u = str(uuid.uuid4())
+            with open(full, "rb") as f:
+                data = f.read()
+            add(u + ext, data)
+            if ext == ".pdf":
+                doc = fitz.open(full)
+                # Слайды 16:9 открываются повёрнутыми, иначе на портретном
+                # экране они узкой полосой посередине.
+                wide = doc[0].rect.width > doc[0].rect.height
+                content = {"fileType": "pdf", "coverPageNumber": 0,
+                           "orientation": "landscape" if wide else "portrait",
+                           "pageCount": doc.page_count, "extraMetadata": {}, "margins": 0,
+                           "textScale": 1}
+            else:
+                # Остальное, включая разметку страниц, xochitl достроит сам.
+                content = {"fileType": "epub"}
+            add(u + ".content", json.dumps(content).encode())
+            meta(u, entry[:-len(ext)], parent_id, "DocumentType")
+            made.append((full, u))
+
+    walk(local_dir, collection(folder, parent, local_dir) if folder else parent)
     tar.close()
+    if dry_run:
+        with open(dry_run, "wb") as f:
+            f.write(buf.getvalue())
+        return made
     subprocess.run(["ssh", f"root@{host}", f"cd {XOCHITL} && tar -xf - && systemctl restart xochitl"],
                    input=buf.getvalue(), check=True)
     return made
