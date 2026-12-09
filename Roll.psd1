@@ -36,6 +36,8 @@
         'Start-Dictation',
         'Stop-Dictation',
         'Get-Dictation',
+        'Enable-DictationStartup',
+        'Disable-DictationStartup',
         'Install-RollPanel',
         'Send-Remarkable',
         'Get-RemarkableDocument',

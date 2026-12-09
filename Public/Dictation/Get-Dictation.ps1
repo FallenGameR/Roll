@@ -1,6 +1,8 @@
 <#
 .SYNOPSIS
     Состояние голосовой диктовки: запущена ли, чем, и что в конце лога.
+    Startup - стоит ли она в автозагрузке Windows: on, off (выключена
+    переключателем в Параметрах) или none, см. Enable-DictationStartup.
 
 .PARAMETER Tail
     Сколько последних строк лога показать. По умолчанию 5.
@@ -25,6 +27,7 @@ function Get-Dictation {
     [pscustomobject] @{
         Running   = [bool] $processes
         Installed = Test-Path -LiteralPath $paths.PythonW
+        Startup   = Get-DictationStartupState
         PortOwner = if ($listener) { $listener.OwningProcess }
         Processes = $processes.ProcessId
         Script    = ($processes | Select-Object -First 1).CommandLine

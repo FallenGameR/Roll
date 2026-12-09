@@ -19,6 +19,8 @@ function Get-DictationPath {
         Encoder      = Join-Path $dir 'encoder.txt'
         ChimeVolume  = Join-Path $dir 'chime-volume.txt'
         Microphone   = Join-Path $dir 'microphone.txt'
+        StartupLog   = Join-Path $dir 'startup.log'
+        StartupLink  = Join-Path ([Environment]::GetFolderPath('Startup')) 'Roll Dictation.lnk'
         Script       = Join-Path $script:RollRoot 'Tools\Dictation\ptt.py'
         Requirements = Join-Path $script:RollRoot 'Tools\Dictation\requirements.txt'
         RequirementsCuda = Join-Path $script:RollRoot 'Tools\Dictation\requirements-cuda.txt'
@@ -34,4 +36,23 @@ function Get-DictationPath {
 function Get-DictationProcess {
     Get-CimInstance Win32_Process -Filter "Name like 'python%'" |
         Where-Object { $_.CommandLine -match 'ptt\.py' }
+}
+
+<#
+.SYNOPSIS
+    Internal helper: стоит ли диктовка в автозагрузке Windows.
+
+.DESCRIPTION
+    on - ярлык есть и включён, off - ярлык есть, но выключен переключателем в
+    "Параметры - Приложения - Автозагрузка", none - ярлыка нет. Переключатель
+    Windows хранит не в ярлыке, а в StartupApproved\StartupFolder: первый
+    байт значения нечётный (03) - выключено, чётный (02) или значения нет -
+    включено.
+#>
+function Get-DictationStartupState {
+    $paths = Get-DictationPath
+    if (-not (Test-Path -LiteralPath $paths.StartupLink)) { return 'none' }
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'
+    $flag = (Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue).(Split-Path -Leaf $paths.StartupLink)
+    if ($flag -and $flag[0] % 2) { 'off' } else { 'on' }
 }
