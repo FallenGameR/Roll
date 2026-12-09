@@ -230,7 +230,6 @@ detector = load_detector(args.threads, log) if args.language == "auto" else None
 log.info("Ready. Hold the Copilot, Menu or right Win key to dictate (encoder %s, beam %d, threads %s, language %s).",
          encoder, args.beam, args.threads or "default", args.language)
 set_state("ready")
-winsound.Beep(1200, 80)
 
 commands = queue.Queue()
 held = {"key": None, "cancelled": False}

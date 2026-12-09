@@ -20,6 +20,7 @@ function Get-DictationPath {
         ChimeVolume  = Join-Path $dir 'chime-volume.txt'
         Microphone   = Join-Path $dir 'microphone.txt'
         StartupLog   = Join-Path $dir 'startup.log'
+        StartupExe   = Join-Path $dir 'RollDictation.exe'
         StartupLink  = Join-Path ([Environment]::GetFolderPath('Startup')) 'Roll Dictation.lnk'
         Script       = Join-Path $script:RollRoot 'Tools\Dictation\ptt.py'
         Requirements = Join-Path $script:RollRoot 'Tools\Dictation\requirements.txt'
