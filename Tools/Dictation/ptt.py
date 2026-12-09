@@ -31,6 +31,7 @@ import sounddevice as sd
 from offline import whisper_model
 
 from cuda_model import load_cuda_model
+from gigaam_engine import load_gigaam
 from language import PROMPTS, detect_pair, load_detector, pick_language
 from ov_encoder import attach_openvino_encoder, pick_device
 
@@ -62,6 +63,10 @@ parser.add_argument("--mic", default="",
 parser.add_argument("--language", default="auto", choices=["auto", "ru", "en"],
                     help="язык фраз: auto - русский или английский по каждой фразе, "
                          "см. language.py; ru или en - всегда этот")
+parser.add_argument("--engine", default="whisper", choices=["whisper", "gigaam"],
+                    help="чем распознавать: whisper - faster-whisper, основной; gigaam - "
+                         "GigaAM v4 для пробы, см. gigaam_engine.py. Если GigaAM не "
+                         "поднялась, работает Whisper")
 args = parser.parse_args()
 
 MODEL = args.model
@@ -170,7 +175,7 @@ def set_state(stage, **extra):
     половину JSON.
     """
     data = {"stage": stage, "since": time.time(), "last": last_run,
-            "encoder": globals().get("encoder"), "mic": mic}
+            "encoder": globals().get("encoder"), "engine": globals().get("engine"), "mic": mic}
     data.update(extra)
     state.clear()
     state.update(data)
@@ -219,16 +224,29 @@ def load_cpu_model(wanted):
     return cpu, attach_openvino_encoder(cpu, wanted, log)
 
 
+def load_whisper():
+    """Whisper на CUDA или процессоре: (модель, устройство кодировщика)."""
+    wanted = pick_device(log) if args.encoder == "auto" else args.encoder
+    whisper = load_cuda_model(MODEL, log) if wanted == "cuda" else None
+    if whisper is not None:
+        return whisper, "CUDA"
+    return load_cpu_model("off" if wanted == "cuda" else wanted)
+
+
 disable_power_throttling()
-wanted = pick_device(log) if args.encoder == "auto" else args.encoder
-model = load_cuda_model(MODEL, log) if wanted == "cuda" else None
-if model is not None:
-    encoder = "CUDA"
+# GigaAM грузится вместо Whisper, а не рядом с ним: обе модели на видеокарте
+# заняли бы вдвое больше памяти, а переключение всё равно идёт перезапуском.
+giga = load_gigaam(log) if args.engine == "gigaam" else None
+if giga is not None:
+    engine, model, encoder, detector = "gigaam", None, giga.device, None
 else:
-    model, encoder = load_cpu_model("off" if wanted == "cuda" else wanted)
-detector = load_detector(args.threads, log) if args.language == "auto" else None
-log.info("Ready. Hold the Copilot, Menu or right Win key to dictate (encoder %s, beam %d, threads %s, language %s).",
-         encoder, args.beam, args.threads or "default", args.language)
+    engine = "whisper"
+    model, encoder = load_whisper()
+    detector = load_detector(args.threads, log) if args.language == "auto" else None
+log.info("Ready. Hold the Copilot, Menu or right Win key to dictate "
+         "(engine %s, encoder %s, beam %d, threads %s, language %s).",
+         engine, encoder, args.beam, args.threads or "default",
+         args.language if engine == "whisper" else "ru+en")
 set_state("ready")
 
 commands = queue.Queue()
@@ -660,7 +678,15 @@ def recognize(audio, seconds, language=None):
     а остальное - декодирование. Прогресса внутри декодирования нет:
     Whisper разбирает звук окнами по 30 с и отдаёт сегменты только после
     целого окна, а фраза почти всегда укладывается в одно окно.
+
+    У GigaAM ленивого декодирования нет: тишину отрезает детектор речи
+    внутри giga.transcribe, и всё время идёт в распознавание.
     """
+    if engine == "gigaam":
+        set_state("decoding", audio=round(seconds, 1))
+        t = time.time()
+        text = giga.transcribe(audio)
+        return 0.0, giga.speech, text, time.time() - t
     t = time.time()
     if args.language != "auto":
         language = args.language
@@ -677,18 +703,25 @@ def recognize(audio, seconds, language=None):
 
 
 def transcribe(audio, recorded, language=None):
-    global model, encoder
+    global model, encoder, engine, detector
     seconds = len(audio) / SR
     set_state("preparing", audio=round(seconds, 1))
     try:
         prepared, speech, text, decoded = recognize(audio, seconds, language)
     except Exception as exc:  # noqa: BLE001
-        if encoder != "CUDA":
+        if engine == "gigaam":
+            # Как и с CUDA у Whisper: до перезапуска работаем тем, что есть.
+            log.info("GigaAM failed, back to Whisper until restart: %s", exc)
+            engine = "whisper"
+            model, encoder = load_whisper()
+            detector = load_detector(args.threads, log) if args.language == "auto" else None
+        elif encoder == "CUDA":
+            # Видеопамять может забрать игра или драйвер упасть посреди сессии.
+            # Тогда до перезапуска считаем на процессоре, а пульт покажет CPU.
+            log.info("CUDA failed, back to CPU until restart: %s", exc)
+            model, encoder = load_cpu_model("off")
+        else:
             raise
-        # Видеопамять может забрать игра или драйвер упасть посреди сессии.
-        # Тогда до перезапуска считаем на процессоре, а пульт покажет CPU.
-        log.info("CUDA failed, back to CPU until restart: %s", exc)
-        model, encoder = load_cpu_model("off")
         prepared, speech, text, decoded = recognize(audio, seconds, language)
     log.info("%.1fs audio -> %.1fs: %s", seconds, prepared + decoded, text)
     typed = 0.0
@@ -701,7 +734,7 @@ def transcribe(audio, recorded, language=None):
     last_run.update(at=time.time(), record=round(recorded, 1), prepare=round(prepared, 1),
                     decode=round(decoded, 1), type=round(typed, 1), chars=len(text),
                     speech=round(speech, 1))
-    if encoder in ("GPU", "NPU") and "encode" not in vars(model):
+    if encoder in ("GPU", "NPU") and model is not None and "encode" not in vars(model):
         encoder = "CPU"  # ov_encoder вернул штатный кодировщик после сбоя, пульт должен это видеть
     set_state("ready", skipped="" if text else "тишина")
 

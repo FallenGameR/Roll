@@ -66,7 +66,11 @@
   .row.nowrap { flex-wrap: nowrap; }
   .row.nowrap > button { flex: none; }
   .stage .now-recording { color: var(--true-color-blue, #0969da); }
-  .last { flex: none; margin-top: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--text-color-muted, #666); text-align: right; opacity: .6; }
+  /* Строка состояния внизу блока диктовки: слева движок, справа разбор
+     последней фразы. Отступы сверху (до журнала) и снизу (до рамки блока,
+     6px его padding плюс свои 2px) равны, чтобы строка стояла посередине. */
+  .status { flex: none; margin-top: 8px; padding-bottom: 2px; display: flex; align-items: center; gap: 10px; min-height: 18px; }
+  .last { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--text-color-muted, #666); text-align: right; opacity: .6; }
   .error { color: var(--true-color-red, #cf222e); margin-top: 8px; font-size: 13px; }
   .log { margin-top: 10px; flex: 1 1 0; min-height: 0; overflow: auto; border-top: 1px solid var(--border-color-default, #d0d7de); }
   .log-item { display: flex; gap: 10px; padding: 6px 2px; border-bottom: 1px solid var(--border-color-default, #d0d7de); cursor: pointer; }
@@ -89,6 +93,27 @@
   /* Ползунок громкости звуков записи - в правом верхнем углу блока диктовки. */
   .chime { margin-left: auto; display: flex; align-items: center; opacity: .8; cursor: pointer; }
   .chime:hover { opacity: 1; }
+  /* Выбор движка распознавания - слева в строке состояния: маленькая кнопка
+     в рамке, как остальные кнопки пульта, и меню над ней. Свой список, а не
+     <select>: меню у <select> рисует Windows, и под пульт его не оформить.
+     Кнопка одной ширины для любого названия, чтобы не прыгала при смене, а
+     меню во всю её ширину; надписи и там, и там по центру. */
+  .engine { flex: none; position: relative; display: inline-flex; }
+  .engine[hidden] { display: none; }
+  .engine > .eng { font-size: 12px; line-height: 16px; padding: 2px 14px; min-width: 88px;
+                   justify-content: center; color: var(--text-color-muted, #666); display: inline-flex; }
+  .engine > .eng:hover:not(:disabled) { color: inherit; }
+  .engine .eng:focus:not(:focus-visible) { outline: none; }
+  .menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: 10;
+          display: flex; flex-direction: column; padding: 3px 0; gap: 1px;
+          background: var(--background-color-default, #fff);
+          border: 1px solid var(--border-color-default, #d0d7de); border-radius: 6px;
+          box-shadow: 0 4px 12px rgba(0, 0, 0, .15); }
+  .menu[hidden] { display: none; }
+  .menu .eng { font-size: 12px; line-height: 16px; padding: 3px 0; border: none; border-radius: 0;
+               text-align: center; white-space: nowrap; }
+  .menu .eng:hover:not(:disabled) { background: var(--bb-11-10, rgba(127,127,127,.12)); }
+  .menu .eng.on { color: var(--true-color-blue, #0969da); }
   /* Тонкая линия с маленькой точкой вместо системного ползунка. */
   .chime input { flex: none; width: 72px; height: 12px; margin: 0; padding: 0; border: none;
                  background: transparent; appearance: none; -webkit-appearance: none; cursor: pointer; }
@@ -142,7 +167,16 @@
     <span class="stage" id="d-stage" hidden><span id="d-stage-name"></span><span id="d-stage-info"></span></span>
   </div>
   <div class="log" id="d-log"></div>
-  <div class="last" id="d-last" hidden></div>
+  <div class="status">
+    <span class="engine" id="d-engine" hidden>
+      <button class="eng" id="d-engine-btn" title="Чем распознавать"><span id="d-engine-name"></span></button>
+      <div class="menu" id="d-engine-menu" hidden>
+        <button class="eng" data-engine="whisper">Whisper</button>
+        <button class="eng" data-engine="gigaam">GigaAM</button>
+      </div>
+    </span>
+    <div class="last" id="d-last" hidden></div>
+  </div>
 </section>
 <div class="error" id="error"></div>
 <script>
@@ -192,6 +226,9 @@
       if (s.stage === "decoding" && s.speech) info = `речь ${sec(s.speech)} · ${info}`;
       if (s.stage === "ready" && s.skipped && elapsed < 10) info = `пропущено: ${s.skipped}`;
       $("d-stage-info").textContent = info;
+      // Переключатель показывает движок, которым диктовка работает на деле:
+      // если GigaAM не поднялась, там окажется Whisper.
+      if (s.engine && !engineBusy) markEngine(s.engine);
       $("d-stage-info").title = s.mic ? `микрофон: ${s.mic}` : "";
       box.hidden = false;
 
@@ -252,7 +289,7 @@
     busy = true;
     $("error").textContent = "";
     $(label).textContent = "минутку...";
-    document.querySelectorAll("button:not(#r-clear)").forEach((b) => (b.disabled = true));
+    document.querySelectorAll("button:not(#r-clear):not(.eng)").forEach((b) => (b.disabled = true));
     try {
       const data = await post(path);
       busy = false;
@@ -312,6 +349,47 @@
 
   $("d-start").onclick = () => call("/api/dictation/start", "d-state");
   $("d-stop").onclick = () => call("/api/dictation/stop", "d-state");
+  // Движок распознавания. Смена при запущенной диктовке - это перезапуск,
+  // модель грузится несколько секунд, поэтому кнопки на это время гаснут.
+  const engineBox = $("d-engine");
+  const engineMenu = $("d-engine-menu");
+  const engineButtons = [...engineMenu.querySelectorAll(".eng")];
+  const ENGINE_NAMES = { whisper: "Whisper", gigaam: "GigaAM" };
+  let engineBusy = false;
+  const markEngine = (engine) => {
+    $("d-engine-name").textContent = ENGINE_NAMES[engine] ?? engine;
+    engineButtons.forEach((b) => b.classList.toggle("on", b.dataset.engine === engine));
+  };
+  const showEngine = ({ engine, available }) => {
+    markEngine(engine);
+    engineBox.hidden = available.length < 2;
+  };
+  post("/api/dictation/engine").then(showEngine).catch(() => {});
+  $("d-engine-btn").onclick = (e) => { e.stopPropagation(); engineMenu.hidden = !engineMenu.hidden; };
+  document.addEventListener("click", (e) => { if (!engineBox.contains(e.target)) engineMenu.hidden = true; });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") engineMenu.hidden = true; });
+  engineButtons.forEach((button) => (button.onclick = async () => {
+    engineMenu.hidden = true;
+    if (engineBusy || button.classList.contains("on")) return;
+    busy = engineBusy = true;
+    $("error").textContent = "";
+    $("d-state").textContent = "меняю движок...";
+    markEngine(button.dataset.engine);
+    document.querySelectorAll("button:not(#r-clear)").forEach((b) => (b.disabled = true));
+    try {
+      const data = await post("/api/dictation/engine/set", { engine: button.dataset.engine });
+      showEngine(data);
+      busy = false;
+      render(data);
+    } catch (e) {
+      $("error").textContent = e.message;
+      post("/api/dictation/engine").then(showEngine).catch(() => {});
+    } finally {
+      busy = engineBusy = false;
+      engineBox.querySelectorAll("button").forEach((b) => (b.disabled = false));
+      refresh();
+    }
+  }));
   $("d-clear").onclick = async () => {
     try { await post("/api/dictation/clear"); lastPhrase = null; loadLog(); }
     catch (e) { $("error").textContent = e.message; }

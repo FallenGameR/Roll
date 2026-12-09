@@ -3,7 +3,7 @@
 // Каждый обработчик получает ({ session, body }).
 import { connect } from "node:net";
 import { execFile, spawn } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -123,6 +123,37 @@ export async function setChimeVolume(value) {
 // умножает его на громкость ползунка, так же как ptt.py.
 export async function chimeSample() {
     return { wav: (await readFile(SPEECH_ON)).toString("base64") };
+}
+
+// Движок распознавания: whisper или gigaam, см. Start-Dictation -Engine.
+// Выбор лежит в engine.txt, а GigaAM предлагается, только если
+// Install-Dictation -GigaAM поставил её в venv.
+const ENGINE = join(DICTATION_DIR, "engine.txt");
+const ENGINES = ["whisper", "gigaam"];
+const GIGAAM_PACKAGE = join(DICTATION_DIR, "venv", "Lib", "site-packages", "gigaam");
+
+export async function dictationEngine() {
+    let engine = "whisper";
+    try {
+        const saved = (await readFile(ENGINE, "utf8")).trim();
+        if (ENGINES.includes(saved)) engine = saved;
+    } catch { /* файла нет - Whisper */ }
+    let gigaam = false;
+    try { gigaam = (await stat(GIGAAM_PACKAGE)).isDirectory(); } catch { /* не поставлена */ }
+    return { engine, available: gigaam ? ENGINES : ["whisper"] };
+}
+
+// Смена движка: при запущенной диктовке - перезапуск с новым, иначе только
+// запись выбора для следующего запуска.
+export async function setDictationEngine(value) {
+    if (!ENGINES.includes(value)) throw new PanelError("bad_engine", `Нет такого движка: ${value}`);
+    if (await dictationUp()) {
+        await roll(`Stop-Dictation | Out-Null; Start-Dictation -Engine ${value} | Out-Null`);
+    } else {
+        await mkdir(DICTATION_DIR, { recursive: true });
+        await writeFile(ENGINE, value, "ascii");
+    }
+    return { ...(await dictationEngine()), ...(await status()) };
 }
 
 export async function clearPhrases() {
@@ -250,6 +281,8 @@ export const routes = {
     "/api/dictation/chime": () => chimeVolume(),
     "/api/dictation/chime/set": ({ body }) => setChimeVolume(body.volume),
     "/api/dictation/chime/sample": () => chimeSample(),
+    "/api/dictation/engine": () => dictationEngine(),
+    "/api/dictation/engine/set": ({ body }) => setDictationEngine(body.engine),
     "/api/winamp/start": () => startWinamp(),
     "/api/winamp/stop": () => stopWinamp(),
     "/api/winamp/open": () => openWinampBrowser(),

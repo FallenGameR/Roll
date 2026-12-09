@@ -17,6 +17,7 @@ function Get-DictationPath {
         PythonW      = Join-Path $dir 'venv\Scripts\pythonw.exe'
         Log          = Join-Path $dir 'dictation.log'
         Encoder      = Join-Path $dir 'encoder.txt'
+        Engine       = Join-Path $dir 'engine.txt'
         ChimeVolume  = Join-Path $dir 'chime-volume.txt'
         Microphone   = Join-Path $dir 'microphone.txt'
         StartupLog   = Join-Path $dir 'startup.log'
@@ -25,6 +26,7 @@ function Get-DictationPath {
         Script       = Join-Path $script:RollRoot 'Tools\Dictation\ptt.py'
         Requirements = Join-Path $script:RollRoot 'Tools\Dictation\requirements.txt'
         RequirementsCuda = Join-Path $script:RollRoot 'Tools\Dictation\requirements-cuda.txt'
+        RequirementsGigaAM = Join-Path $script:RollRoot 'Tools\Dictation\requirements-gigaam.txt'
         Port         = 47811
     }
 }

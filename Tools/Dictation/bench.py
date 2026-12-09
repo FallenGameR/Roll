@@ -2,6 +2,7 @@
 
 Usage (из venv диктовки):
     %LOCALAPPDATA%\\Roll\\dictation\\venv\\Scripts\\python.exe bench.py [--encoders gpu,off] [--beams 5,1] [--threads 0,4,8]
+    ... bench.py --encoders cuda,gigaam,gigaam-raw   (Whisper против GigaAM v4)
 
 Записи берёт из %LOCALAPPDATA%\\Roll\\dictation\\recordings: ptt.py хранит там
 пять последних. Каждая настройка прогоняется на всех записях, первым
@@ -22,12 +23,15 @@ import numpy as np
 from offline import whisper_model
 
 from cuda_model import load_cuda_model
+from gigaam_engine import load_gigaam
 from language import PROMPTS, load_detector, pick_language
 from ov_encoder import attach_openvino_encoder
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--model", default="turbo")
-ap.add_argument("--encoders", default="gpu,off", help="cuda, gpu, npu, off - как --encoder в ptt.py")
+ap.add_argument("--encoders", default="gpu,off",
+                help="cuda, gpu, npu, off - как --encoder в ptt.py; gigaam и gigaam-raw - "
+                     "GigaAM v4 с головой e2e или raw, см. gigaam_engine.py")
 ap.add_argument("--beams", default="5")
 ap.add_argument("--threads", default="0")
 args = ap.parse_args()
@@ -73,8 +77,38 @@ log.setLevel(logging.INFO)
 detector = load_detector(0, log)
 languages = [pick_language(detector, a, log) for _, a in audio]
 reference = None
+
+
+def report(label, took, texts):
+    global reference
+    print(f"\n{label}: {took:.1f} с")
+    if reference is None:
+        reference = texts
+        return
+    for (name, _), ref, got in zip(audio, reference, texts):
+        if ref != got:
+            diff = [d for d in difflib.ndiff(ref.split(), got.split()) if d[0] in "+-"]
+            print(f"  {name}: {' '.join(diff)}")
+
+
+done_giga = set()
 for encoder_wanted, threads in itertools.product(args.encoders.split(","),
                                                  [int(t) for t in args.threads.split(",")]):
+    if encoder_wanted.startswith("gigaam"):
+        # GigaAM: beam и потоки к ней не относятся, прогоняется один раз.
+        head = "raw" if encoder_wanted == "gigaam-raw" else "e2e"
+        if head in done_giga:
+            continue
+        done_giga.add(head)
+        giga = load_gigaam(log, head=head)
+        if giga is None:
+            continue
+        giga.transcribe(audio[0][1])
+        t = time.time()
+        texts = [giga.transcribe(a) for _, a in audio]
+        report(f"GigaAM v4 {head} on {giga.device}", time.time() - t, texts)
+        del giga
+        continue
     model = load_cuda_model(args.model, log) if encoder_wanted == "cuda" else None
     if model is not None:
         encoder = "CUDA"
@@ -90,16 +124,7 @@ for encoder_wanted, threads in itertools.product(args.encoders.split(","),
         run(audio[0][1])
         t = time.time()
         texts = [run(a, lang) for (_, a), lang in zip(audio, languages)]
-        took = time.time() - t
-        label = f"encoder {encoder}, threads {threads or 'default'}, beam {beam}"
-        print(f"\n{label}: {took:.1f} с")
-        if reference is None:
-            reference = texts
-            continue
-        for (name, _), ref, got in zip(audio, reference, texts):
-            if ref != got:
-                diff = [d for d in difflib.ndiff(ref.split(), got.split()) if d[0] in "+-"]
-                print(f"  {name}: {' '.join(diff)}")
+        report(f"encoder {encoder}, threads {threads or 'default'}, beam {beam}", time.time() - t, texts)
 print("\nэталон:")
 for (name, _), text in zip(audio, reference):
     print(f"  {name}: {text}")

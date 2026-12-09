@@ -71,6 +71,16 @@
     оттуда. -Microphone '' возвращает микрофон Windows по умолчанию. Имена
     микрофонов - в "Параметры - Система - Звук - Ввод".
 
+.PARAMETER Engine
+    Чем распознавать: whisper - faster-whisper, основной движок; gigaam -
+    GigaAM v4 от Сбера, для пробы (Tools\Dictation\gigaam_engine.py). GigaAM
+    в несколько раз быстрее и сама ставит знаки препинания, но английские
+    слова внутри русской фразы пишет кириллицей. Ставится отдельно,
+    Install-Dictation -GigaAM. Выбор запоминается в engine.txt рядом с
+    логом, его же пишет переключатель в пульте. Если GigaAM не поднялась
+    или упала посреди работы, ptt.py переходит на Whisper и пишет причину
+    в лог. -Model, -Encoder и выбор языка относятся только к Whisper.
+
 .PARAMETER Test
     Отладка: хук принимает синтетические нажатия и пишет события в лог.
 
@@ -88,7 +98,12 @@
 .EXAMPLE
     Stop-Dictation; Start-Dictation -Microphone Blue
 
-    Писать с Blue Snowball, даже если Windows считает основным другой микрофон.#>
+    Писать с Blue Snowball, даже если Windows считает основным другой микрофон.
+
+.EXAMPLE
+    Stop-Dictation; Start-Dictation -Engine gigaam
+
+    Попробовать GigaAM v4; вернуть Whisper - то же с -Engine whisper.#>
 function Start-Dictation {
     [CmdletBinding()]
     param(
@@ -98,6 +113,8 @@ function Start-Dictation {
         [ValidateRange(0, 1)]
         [double] $ChimeVolume = -1,
         [string] $Microphone,
+        [ValidateSet('whisper', 'gigaam')]
+        [string] $Engine,
         [switch] $Test,
         [int] $TimeoutSeconds = 180
     )
@@ -116,6 +133,14 @@ function Start-Dictation {
         $Encoder = (Get-Content -LiteralPath $paths.Encoder -TotalCount 1).Trim()
     }
     if ($Encoder -notin 'auto', 'cuda', 'gpu', 'npu', 'off') { $Encoder = 'auto' }
+
+    $engineChosen = [bool] $Engine
+    if ($Engine) {
+        Set-Content -LiteralPath $paths.Engine -Value $Engine -Encoding ascii
+    } elseif (Test-Path -LiteralPath $paths.Engine) {
+        $Engine = (Get-Content -LiteralPath $paths.Engine -TotalCount 1).Trim()
+    }
+    if ($Engine -notin 'whisper', 'gigaam') { $Engine = 'whisper' }
 
     $culture = [Globalization.CultureInfo]::InvariantCulture
 
@@ -146,7 +171,7 @@ function Start-Dictation {
     }
 
     if (Get-DictationProcess) {
-        if ($chosen -or $volumeChosen -or $micChosen) {
+        if ($chosen -or $volumeChosen -or $micChosen -or $engineChosen) {
             Write-Warning 'Диктовка уже запущена. Новые настройки записаны и включатся после Stop-Dictation и нового запуска.'
         } else {
             Write-Warning 'Диктовка уже запущена.'
@@ -164,6 +189,7 @@ function Start-Dictation {
     if ($cores) { $arguments += '--threads', $cores }
     if ($Test) { $arguments += '--test' }
     if ($Microphone) { $arguments += '--mic', "`"$Microphone`"" }
+    if ($Engine -ne 'whisper') { $arguments += '--engine', $Engine }
     # Рабочая папка - домашняя папка диктовки: драйвер Intel при сборке
     # кодировщика под GPU кладёт в текущую папку kernel.errors.txt.
     Start-Process -FilePath $paths.PythonW -ArgumentList $arguments -WindowStyle Hidden -WorkingDirectory $paths.Home
