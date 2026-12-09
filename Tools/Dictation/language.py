@@ -23,8 +23,8 @@ LANGUAGES = tuple(PROMPTS)
 def load_detector(threads, log):
     """Модель tiny для выбора языка или None: тогда все фразы идут как русские."""
     try:
-        from faster_whisper import WhisperModel
-        return WhisperModel("tiny", device="cpu", compute_type="int8", cpu_threads=threads)
+        from offline import whisper_model
+        return whisper_model("tiny", log, device="cpu", compute_type="int8", cpu_threads=threads)
     except Exception as exc:  # noqa: BLE001
         log.info("Language detector unavailable, everything is Russian: %s", exc)
         return None

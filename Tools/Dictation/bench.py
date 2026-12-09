@@ -19,7 +19,7 @@ import time
 import wave
 
 import numpy as np
-from faster_whisper import WhisperModel
+from offline import whisper_model
 
 from cuda_model import load_cuda_model
 from language import PROMPTS, load_detector, pick_language
@@ -79,7 +79,7 @@ for encoder_wanted, threads in itertools.product(args.encoders.split(","),
     if model is not None:
         encoder = "CUDA"
     else:
-        model = WhisperModel(args.model, device="cpu", compute_type="int8", cpu_threads=threads)
+        model = whisper_model(args.model, log, device="cpu", compute_type="int8", cpu_threads=threads)
         encoder = attach_openvino_encoder(model, encoder_wanted, log)
     for beam in [int(b) for b in args.beams.split(",")]:
         def run(a, language="ru"):

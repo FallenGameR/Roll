@@ -72,12 +72,12 @@ def cuda_compute_type(log):
 
 def load_cuda_model(name, log):
     """WhisperModel на CUDA или None, если не поднялась; причина - в лог."""
-    from faster_whisper import WhisperModel
+    from offline import whisper_model
     if not add_cuda_dlls():
         log.info("CUDA off: no nvidia-cublas-cu12/nvidia-cudnn-cu12 in venv, run Install-Dictation")
         return None
     try:
-        model = WhisperModel(name, device="cuda", compute_type=cuda_compute_type(log))
+        model = whisper_model(name, log, device="cuda", compute_type=cuda_compute_type(log))
         # Первый прогон ловит нехватку cuDNN и видеопамяти сразу, а не на
         # первой фразе Мастера.
         import numpy as np

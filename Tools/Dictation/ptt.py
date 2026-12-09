@@ -28,7 +28,7 @@ for _name in ("stdout", "stderr"):
 import keyboard
 import numpy as np
 import sounddevice as sd
-from faster_whisper import WhisperModel
+from offline import whisper_model
 
 from cuda_model import load_cuda_model
 from language import PROMPTS, detect_pair, load_detector, pick_language
@@ -215,7 +215,7 @@ def disable_power_throttling():
 
 
 def load_cpu_model(wanted):
-    cpu = WhisperModel(MODEL, device="cpu", compute_type="int8", cpu_threads=args.threads)
+    cpu = whisper_model(MODEL, log, device="cpu", compute_type="int8", cpu_threads=args.threads)
     return cpu, attach_openvino_encoder(cpu, wanted, log)
 
 
