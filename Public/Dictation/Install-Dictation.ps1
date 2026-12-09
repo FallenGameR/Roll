@@ -87,7 +87,13 @@ function Install-Dictation {
 
     if ($GigaAM) {
         $index = if ($nvidia) { 'https://download.pytorch.org/whl/cu128' } else { 'https://download.pytorch.org/whl/cpu' }
-        & $paths.Python -m pip install --quiet torch==2.11.0 torchaudio==2.11.0 --index-url $index
+        # Индекс PyTorch отсылает за зависимостями torch на files.pythonhosted.org,
+        # а на рабочей машине Defender его режет (событие 1126) и pip ходит
+        # через внутреннее зеркало. Поэтому зависимости ставятся из индекса
+        # pip по умолчанию, а сам torch с индекса PyTorch - без зависимостей.
+        & $paths.Python -m pip install --quiet filelock typing-extensions sympy networkx jinja2 fsspec setuptools
+        if ($LASTEXITCODE) { throw 'pip install зависимостей PyTorch не прошёл.' }
+        & $paths.Python -m pip install --quiet --no-deps torch==2.11.0 torchaudio==2.11.0 --index-url $index
         if ($LASTEXITCODE) { throw 'pip install PyTorch не прошёл.' }
         & $paths.Python -m pip install --quiet -r $paths.RequirementsGigaAM
         if ($LASTEXITCODE) { throw 'pip install GigaAM не прошёл.' }
