@@ -247,7 +247,9 @@ def owned_items(card, notes):
         tags = " ".join(fm.get("tags") or [])
         consumable = "/potion" in tags or "/scroll" in tags
         out.append({"stem": f.stem, "name": fm.get("name", f.stem), "fm": fm,
-                    "mark": " " + "◯" * count if consumable else (f" ×{count}" if count > 1 else ""),
+                    "mark": " " + "◯" * count if consumable
+                            else " " + "◯" * fm["charges"] if fm.get("charges")
+                            else (f" ×{count}" if count > 1 else ""),
                     "desc": notes.get(f.stem, fm.get("short") or item_text(body))})
     return out
 
@@ -343,13 +345,19 @@ SHEETS = {
     "Дворик": lambda: sheet("Дворик", "paladin", DWARF_RACE, {
         "Божественная кара": pal("feature.divine-smite"),
         "Божественное чувство": pal("feature.divine-sense"),
+        "Божественное здоровье": pal("feature.divine-health"),
+        "Божественный канал": pal("oath.vengeance"),
         "Дворфийская стойкость": DWARF_RACE,
         "Знание камня": DWARF_RACE,
+        "Клятва мести": pal("oath.vengeance"),
         "Магия паладина": pal("feature.spellcasting"),
         "Наложение рук": pal("feature.lay-on-hands"),
+        "Порицание врага": pal("oath.vengeance"),
+        "Обет вражды": pal("oath.vengeance"),
+        "Праведное восстановление": pal("feature.harness-divine-power"),
         "Защита": pal("feature.fighting-style"),
     }, override={
-        "Магия паладина": "Спелл-слоты: ①①. После долгого отдыха готовит три заклинания 1-го круга из списка ниже.",
+        "Магия паладина": "Спелл-слоты:\n①①①\nПосле долгого отдыха готовит три заклинания 1-го круга из списка ниже.",
     }, tail=prepare_block("paladin", 1)),
 
     "Эйра": lambda: sheet("Эйра", "bard", ELF_RACE, {
@@ -376,7 +384,11 @@ SHEETS = {
         "Наследие фей": HALF_ELF_RACE,
         "Поток хаоса": sor("origin.wild-magic"),
         "Источник магии": sor("feature.font-of-magic"),
-    }, tail=prepare_block("sorcerer", 2, LEARN)),
+    }, tail=prepare_block("sorcerer", 2, LEARN), item_notes={
+        "Посох защиты": "Пока в руке, AC 13. Действием [[mage-armor|Доспехи мага]] за 1 заряд: AC 16 на 8 часов. "
+                        "Реакцией [[shield|Щит]] за 2 заряда: AC 21 до начала своего хода, без доспехов мага 18. "
+                        "На рассвете возвращает 1d6 + 4 заряда; потрачен последний - d20, на единице разбивается.",
+    }),
 
     "Калиостро": lambda: sheet("Калиостро", "rogue", TIEFLING_RACE, {
         "Адская стойкость": TIEFLING,
