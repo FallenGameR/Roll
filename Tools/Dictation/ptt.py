@@ -31,6 +31,7 @@ import sounddevice as sd
 from offline import whisper_model
 
 from cuda_model import load_cuda_model
+from dictionary import Dictionary
 from gigaam_engine import load_gigaam
 from language import PROMPTS, detect_pair, load_detector, pick_language
 from ov_encoder import attach_openvino_encoder, pick_device
@@ -650,6 +651,8 @@ class EarlyLanguage:
 
 
 RECORDINGS = os.path.join(os.path.dirname(args.log), "recordings")
+# Замены слов этой машины, см. dictionary.py.
+dictionary = Dictionary(os.path.join(os.path.dirname(args.log), "dictionary.txt"), log)
 KEEP_RECORDINGS = 5
 
 
@@ -723,6 +726,10 @@ def transcribe(audio, recorded, language=None):
         else:
             raise
         prepared, speech, text, decoded = recognize(audio, seconds, language)
+    fixed = dictionary.apply(text)
+    if fixed != text:
+        log.info("Dictionary: %s", text)
+        text = fixed
     log.info("%.1fs audio -> %.1fs: %s", seconds, prepared + decoded, text)
     typed = 0.0
     if text:

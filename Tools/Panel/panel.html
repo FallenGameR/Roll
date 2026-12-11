@@ -161,9 +161,9 @@
   <h2><span class="dot" id="d-dot"></span>Диктовка <span class="state" id="d-state">...</span>
     <label class="chime" title="Громкость звуков начала и конца записи"><input type="range" id="d-chime" min="0" max="1" step="0.01"></label></h2>
   <div class="row nowrap">
-    <button id="d-start">Запустить</button>
-    <button id="d-stop">Остановить</button>
+    <button id="d-toggle">Запустить</button>
     <button id="d-clear" title="Очистить историю">Очистить</button>
+    <button id="d-dict" title="Открыть словарь этой машины: замены слов, которые модель пишет не так">Словарь</button>
     <span class="stage" id="d-stage" hidden><span id="d-stage-name"></span><span id="d-stage-info"></span></span>
   </div>
   <div class="log" id="d-log"></div>
@@ -265,8 +265,8 @@
     $("d-dot").classList.toggle("on", s.dictation);
     $("d-dot").title = s.dictation ? "работает" : "остановлена";
     $("d-state").textContent = s.dictation ? "жми Copilot, Menu или правую Win" : "";
-    $("d-start").disabled = busy || s.dictation;
-    $("d-stop").disabled = busy || !s.dictation;
+    $("d-toggle").textContent = s.dictation ? "Остановить" : "Запустить";
+    $("d-toggle").disabled = busy;
     $("d-clear").disabled = busy;
     if (s.lastPhrase !== lastPhrase) { lastPhrase = s.lastPhrase; loadLog(); }
 
@@ -347,8 +347,10 @@
     setTimeout(() => row.classList.remove("copied"), 1200);
   }
 
-  $("d-start").onclick = () => call("/api/dictation/start", "d-state");
-  $("d-stop").onclick = () => call("/api/dictation/stop", "d-state");
+  // Одна кнопка на запуск и остановку: что делать, решает текущее состояние.
+  $("d-toggle").onclick = () =>
+    call(dictationOn ? "/api/dictation/stop" : "/api/dictation/start", "d-state");
+  $("d-dict").onclick = () => post("/api/dictation/dictionary").catch((e) => ($("error").textContent = e.message));
   // Движок распознавания. Смена при запущенной диктовке - это перезапуск,
   // модель грузится несколько секунд, поэтому кнопки на это время гаснут.
   const engineBox = $("d-engine");

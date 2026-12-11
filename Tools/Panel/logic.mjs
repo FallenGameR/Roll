@@ -245,6 +245,29 @@ export function openWinampBrowser() {
     return status();
 }
 
+// Словарь диктовки этой машины, см. Tools\Dictation\dictionary.py. Если
+// файла ещё нет, кладём тот же шаблон, что и ptt.py, и открываем в Блокноте:
+// .txt у многих открывается чем угодно, а правка здесь - пара строк.
+const DICTIONARY = join(DICTATION_DIR, "dictionary.txt");
+const DICTIONARY_TEMPLATE = [
+    "# Словарь диктовки этой машины, см. Tools\\Dictation\\dictionary.py.",
+    "# Строка: как модель пишет слово => как надо. Варианты слева через запятую,",
+    "# слова целиком, регистр не важен. ru: или en: в начале - только во фразах",
+    "# на этом языке. Правки действуют со следующей фразы.",
+    "#",
+    "# ru: so, соу, сау => SAW",
+    "",
+].join("\r\n");
+
+export async function openDictionary() {
+    try { await stat(DICTIONARY); } catch {
+        await mkdir(DICTATION_DIR, { recursive: true });
+        await writeFile(DICTIONARY, DICTIONARY_TEMPLATE, "utf8");
+    }
+    spawn("notepad.exe", [DICTIONARY], { detached: true, stdio: "ignore" }).unref();
+    return { path: DICTIONARY };
+}
+
 // Вкладка встроенного браузера приложения. По `#app` страница снимает с себя
 // зум приложения и показывается в масштабе 100%, как в обычном браузере.
 export async function openWinampTab({ session }) {
@@ -278,6 +301,7 @@ export const routes = {
     "/api/dictation/log": () => phrases(),
     "/api/dictation/state": () => dictationState(),
     "/api/dictation/clear": () => clearPhrases(),
+    "/api/dictation/dictionary": () => openDictionary(),
     "/api/dictation/chime": () => chimeVolume(),
     "/api/dictation/chime/set": ({ body }) => setChimeVolume(body.volume),
     "/api/dictation/chime/sample": () => chimeSample(),
