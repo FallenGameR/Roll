@@ -255,6 +255,8 @@ def sync(ONLY, write, base):
                     occ.add((int((e['x'] + e['width'] / 2) // C), int((e['y'] + e['height'] / 2) // C)))
             remove, add, renum = set(), [], []
             tpl = toks[0] if toks else next(e for e in els[1:] if e['type'] == 'image')
+            # Проход 1: что нужно каждой комнате и что у неё стоит.
+            plan = {}
             for sec, blocks in secs.items():
                 if sec not in icons:
                     continue
@@ -299,12 +301,44 @@ def sync(ONLY, write, base):
                         e = spare.pop()
                         have.setdefault(p_npc, []).append(e)
                         need_npc -= 1
+                plan[sec] = (want, groups, have)
+            # Проход 2: бои одной локации делят токены. Комнате не хватает -
+            # а в другой комнате листа того же существа стоит не меньше, чем
+            # нужно: бой берёт токены оттуда (лиановые у колодца для боя в
+            # столовой, Граннок из лаборатории для тревоги во дворе). Там они
+            # считаются занятыми: не убираются, нумеруются по крупному бою.
+            on_sheet = {}
+            for r, es in own.items():
+                for e in es:
+                    on_sheet.setdefault((r, base_of(fpath(e))), []).append(e)
+            borrowed, lend, lend_groups = {}, {}, {}
+            for sec, (want, groups, have) in plan.items():
+                for info, need in want.items():
+                    p = info[0]
+                    if len(have.get(p, [])) >= need:
+                        continue
+                    donors = [(len(es), r) for (r, q), es in on_sheet.items() if q == p and r != sec and len(es) >= need]
+                    if not donors:
+                        continue
+                    r = max(donors)[1]
+                    borrowed.setdefault(sec, set()).add(p)
+                    if need > lend.get((r, p), 0):
+                        lend[(r, p)] = need
+                        lend_groups[(r, p)] = groups.get(info, [])
+            # Проход 3: убрать лишнее, поставить недостающее, перенумеровать.
+            for sec, (want, groups, have) in plan.items():
                 cx, cy = icons[sec]
                 allp = {k[0] for k in want} | set(have)
                 for p in sorted(allp):
                     info = next((k for k in want if k[0] == p), None)
                     need = want.get(info, 0) if info else 0
                     cur = have.get(p, [])
+                    if p in borrowed.get(sec, ()):
+                        need = min(need, len(cur))  # остальное стоит в другой комнате
+                    gs = groups.get(info, []) if info else []
+                    if lend.get((sec, p), 0) > need:
+                        need = lend[(sec, p)]
+                        gs = lend_groups[(sec, p)]
                     cur.sort(key=lambda e: math.hypot(e['x'] - cx, e['y'] - cy))
                     keep = cur[:need]
                     for e in cur[need:]:
@@ -345,17 +379,27 @@ def sync(ONLY, write, base):
                             add.append(placed)
                         else:
                             report.append(f'{loc} / {sec}: не нашла места для {p}')
-                    # нумерация: одиночная группа без номера, иначе 1..n по чтению
-                    gs = groups.get(info, []) if info else []
+                    # нумерация: одиночная группа без номера, иначе 1..n по чтению.
+                    # Номер, который у токена уже стоит и нужен, не трогаем:
+                    # Мастер мог расставить их на листе по-своему.
                     keep.sort(key=lambda e: (round(e['y'] / C), e['x']))
-                    numbered_need = sum(g for g in gs if g > 1)
-                    k = 0
-                    for gi, g in enumerate(sorted(gs, reverse=True)):
-                        for j in range(g):
-                            if k >= len(keep):
-                                break
-                            renum.append((keep[k], p, j + 1 if g > 1 else 0, sz))
-                            k += 1
+                    left = []
+                    for g in sorted(gs, reverse=True):
+                        left += [j + 1 if g > 1 else 0 for j in range(g)]
+                    left = left[:len(keep)]
+                    fixed = set()
+                    for e in keep:
+                        if '_path' in e:
+                            continue
+                        m_n = re.search(r' (\d+)\.\w+$', fpath(e))
+                        c = int(m_n[1]) if m_n else 0
+                        if c in left:
+                            left.remove(c)
+                            fixed.add(id(e))
+                            renum.append((e, p, c, sz))
+                    rest = [e for e in keep if id(e) not in fixed]
+                    for e, nmb in zip(rest, sorted(left, key=lambda x: (x == 0, x))):
+                        renum.append((e, p, nmb, sz))
                     if need != len(cur):
                         report.append(f'{loc} / {sec}: {os.path.basename(p)} {len(cur)} -> {need}')
             if not (remove or add or renum):
@@ -369,6 +413,7 @@ def sync(ONLY, write, base):
                 cur = fpath(e) if '_path' not in e else None
                 if cur == target:
                     continue
+                report.append(f'{loc}: {os.path.basename(cur or p)} -> {os.path.basename(target)}')
                 changed = True
                 w0 = (TW if sz == 1 else sz * C)
                 h0 = (TH if sz == 1 else sz * C)

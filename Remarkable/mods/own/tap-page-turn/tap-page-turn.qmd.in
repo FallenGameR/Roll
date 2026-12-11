@@ -1,0 +1,137 @@
+; tap-page-turn.qmd - tap on the left/right edge of the screen turns the page.
+; Two ingatellent mods glued into one file, no loader, no dependency:
+;   scrollScreenUpOrDown.qmd  - scroll and page-change functions (DocumentView)
+;   tapToChangeViewOrPage.qmd - edge tap calls them (SceneViewGestures)
+; Source: https://github.com/ingatellent/xovi-qmd-extensions, commit 17720f5, folder 3.29
+; Original author: ingatellent. SPDX-License-Identifier: GPL-2.0
+; Toolbar button: when the toolbar is shown, taps turn pages only while
+; the button is on. Button and the tool-count fix are taken from
+; touchLock.qmd by Mitchell Scott (GPL-3.0-only), icons in assets.
+; Ported to firmware 3.30.0.117 (the ingatellent repo has no 3.30 folder yet):
+; the scroll functions and the edge tap are unchanged, the toolbar part is
+; moved to ToolbarItem.qml exactly as in touch-lock.qmd.in, and the REPLACE
+; of showableToolsCount is verbatim the same as there, so the two mods can be
+; loaded together. Menu entries for a cramped toolbar are left out, as in
+; touch-lock. Source: tap-page-turn.qmd.in, encoded by Tools\Remarkable\encode-qmd.py.
+AFFECT [[/qml/device/view/documentview/DeviceSceneView.qml]]
+	TRAVERSE [[FocusScope]]
+		LOCATE AFTER ALL
+			INSERT {
+function scrollToBottom() {
+    ~&const&~ ~&contentHeight&~ = ~&root&~.~&controller&~.~&primaryContentRect&~.~&height&~;
+    ~&const&~ visibleHeight = ~&height&~ / ~&root&~.~&tileManager&~.~&scale&~;
+    ~&const&~ upperCenter = visibleHeight / 2;
+    ~&const&~ lowerCenter = ~&contentHeight&~ - upperCenter;
+    ~&const&~ offsetFromNearScrollCenter = (lowerCenter - ~&root&~.~&tileManager&~.~&center&~.~&y&~) * ~&root&~.~&tileManager&~.~&scale&~;
+    ~&root&~.~&tileManager&~.~&moveViewBy&~(~&Qt&~.~&point&~(0,offsetFromNearScrollCenter > 1 ? -offsetFromNearScrollCenter : 0 ));
+}
+function scrollDownOrChangePage() {
+    ~&const&~ nearScrollCenter = function() {
+        ~&const&~ ~&contentHeight&~ = ~&root&~.~&controller&~.~&primaryContentRect&~.~&height&~;
+        ~&const&~ visibleHeight = ~&height&~ / ~&root&~.~&tileManager&~.~&scale&~;
+        ~&const&~ upperCenter = visibleHeight / 2;
+        ~&const&~ lowerCenter = ~&contentHeight&~ - upperCenter;
+        ~&if&~ (visibleHeight > ~&contentHeight&~) {
+            ~&return&~ ~&contentHeight&~ / 2;
+        } ~&else&~ ~&if&~ (~&root&~.~&tileManager&~.~&center&~.~&y&~ < upperCenter - 1) {
+            ~&return&~ upperCenter;
+        } ~&else&~ {
+            ~&return&~ lowerCenter;
+        }
+    }();
+    ~&const&~ offsetFromNearScrollCenter = (nearScrollCenter - ~&root&~.~&tileManager&~.~&center&~.~&y&~) * ~&root&~.~&tileManager&~.~&scale&~;
+    ~&if&~(~&root&~.~&tileManager&~.~&center&~.~&y&~ > 0.9*~&root&~.~&controller&~.~&primaryContentRect&~.~&height&~ - ~&height&~ / ~&root&~.~&tileManager&~.~&scale&~ / 2){
+        ~&moveForward&~();
+        ~&return&~;
+    }
+    ~&root&~.~&tileManager&~.~&moveViewBy&~(~&Qt&~.~&point&~(0, offsetFromNearScrollCenter > 1 && offsetFromNearScrollCenter < ~&verticalJumpDistance&~ ? -offsetFromNearScrollCenter : -~&verticalJumpDistance&~));
+}
+function scrollUpOrChangePage() {
+    ~&const&~ nearScrollCenter = function() {
+        ~&const&~ ~&contentHeight&~ = ~&root&~.~&controller&~.~&primaryContentRect&~.~&height&~;
+        ~&const&~ visibleHeight = ~&height&~ / ~&root&~.~&tileManager&~.~&scale&~;
+        ~&const&~ upperCenter = visibleHeight / 2;
+        ~&const&~ lowerCenter = ~&contentHeight&~ - upperCenter;
+        ~&if&~ (visibleHeight > ~&contentHeight&~) {
+            ~&return&~ ~&contentHeight&~ / 2;
+        } ~&else&~ ~&if&~ (~&root&~.~&tileManager&~.~&center&~.~&y&~ > lowerCenter + 1) {
+            ~&return&~ lowerCenter;
+        } ~&else&~ {
+            ~&return&~ upperCenter;
+        }
+    }();
+    ~&const&~ offsetFromNearScrollCenter = (nearScrollCenter - ~&root&~.~&tileManager&~.~&center&~.~&y&~) * ~&root&~.~&tileManager&~.~&scale&~;
+        ~&if&~(~&root&~.~&tileManager&~.~&center&~.~&y&~ < 1.3*~&height&~ / ~&root&~.~&tileManager&~.~&scale&~ / 2){
+    ~&moveBackward&~();
+~&Qt&~.~&callLater&~(scrollToBottom);
+    ~&return&~;
+}
+    ~&root&~.~&tileManager&~.~&moveViewBy&~(~&Qt&~.~&point&~(0, offsetFromNearScrollCenter < -1 && -offsetFromNearScrollCenter < ~&verticalJumpDistance&~ ? -offsetFromNearScrollCenter : ~&verticalJumpDistance&~));
+}
+
+}
+END AFFECT
+
+AFFECT [[/qml/device/view/documentview/SceneViewGestures.qml]]
+IMPORT [[xofm.libs.toolbar]] [[1.0]]
+TRAVERSE ?#[[touchClick]] 
+    REBUILD [[onClick]] 
+        LOCATE BEFORE {~&toolbar&~}
+            INSERT {
+                ~&if&~ (~&pos&~.~&y&~ > ~&touchArea&~.~&height&~*0.35 && (!~&toolbar&~.~&expanded&~ || ~&toolbar&~.rollTapTurn) && !(~&tapInsideTextBounds&~(~&true&~))) {
+                    ~&if&~ (~&pos&~.~&x&~ < ~&touchArea&~.~&width&~*0.25) {
+                        ~&view&~.scrollUpOrChangePage();
+                        ~&return&~;
+                    }
+                    ~&if&~ (~&pos&~.~&x&~ > ~&touchArea&~.~&width&~*0.75){
+                        ~&view&~.scrollDownOrChangePage();
+                        ~&return&~;
+                    }
+                }
+            }
+    END REBUILD
+END TRAVERSE
+END AFFECT
+
+; Toolbar: rollTapTurn property and button
+AFFECT [[/qt/qml/xofm/libs/toolbar/qml/ToolbarItem.qml]]
+    TRAVERSE [[Toolbar]]#[[root]]
+        LOCATE BEFORE ALL
+        INSERT {
+            property ~&bool&~ rollTapTurn: ~&false&~
+            readonly property ~&int&~ rollTapTurnUnadjustedToolsCount: ~&Math&~.~&floor&~(~&root&~.~&length&~ / ~&ArkTokens&~.~&Style&~.~&variable&~.~&controlsHeight&~.~&large&~) - 1
+        }
+
+        ; The composition reads this to decide how many stock tools fit, so the
+        ; extension button must be subtracted here.
+        REPLACE [[showableToolsCount]] WITH {
+            readonly property ~&int&~ ~&showableToolsCount&~: {
+                ~&var&~ extensionButtonsShown = 0;
+                ~&for&~ (~&var&~ ~&i&~ = 0; ~&i&~ < ~&toolLayout&~.~&children&~.~&length&~; ~&i&~++) {
+                    ~&var&~ ~&child&~ = ~&toolLayout&~.~&children&~[~&i&~];
+                    ~&if&~ (~&child&~._isExtensionButton && ~&child&~.~&shouldShow&~) extensionButtonsShown++;
+                }
+                ~&return&~ ~&Math&~.~&floor&~(~&root&~.~&length&~ / ~&ArkTokens&~.~&Style&~.~&variable&~.~&controlsHeight&~.~&large&~) - 1 - extensionButtonsShown;
+            }
+        }
+
+        TRAVERSE [[Item]]#[[toolbar]] > [[GridLayout]]
+            LOCATE BEFORE [[Repeater]][.[[objectName]]=[["secondaryTools]]]
+            INSERT {
+                ~&ToolbarTool&~ {
+                    ~&id&~: rollTapTurnButton
+
+                    property ~&bool&~ _isExtensionButton: ~&true&~
+                    ~&iconSource&~: ~&root&~.rollTapTurn ? "/home/root/xovi/exthome/own-assets/tap-page-turn/on.svg" : "/home/root/xovi/exthome/own-assets/tap-page-turn/off.svg"
+                    ~&enabled&~: ~&true&~
+                    ~&shouldShow&~: ~&root&~.rollTapTurnUnadjustedToolsCount > 7
+                    ~&visible&~: ~&root&~.~&expanded&~ && ~&shouldShow&~
+
+                    ~&onPressed&~: {
+                        ~&root&~.rollTapTurn = !~&root&~.rollTapTurn;
+                    }
+                }
+            }
+        END TRAVERSE
+    END TRAVERSE
+END AFFECT

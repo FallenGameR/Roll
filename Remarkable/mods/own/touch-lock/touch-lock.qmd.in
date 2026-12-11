@@ -1,0 +1,92 @@
+; touch-lock.qmd - lock-touch button on the document toolbar: while locked,
+; finger touches on the page are swallowed and only the pen writes.
+; Based on touchLock.qmd by Mitchell Scott (https://github.com/rmitchellscott)
+; SPDX-License-Identifier: GPL-3.0-only
+; Roll: own lock icons from assets; names prefixed with roll so they do not
+; clash with touch-lock from Vellum.
+; Ported to firmware 3.30.0.117. In 3.30 the toolbar moved from
+; xofm/libs/toolbar/qml/Toolbar.qml (root FocusScope) to ToolbarItem.qml (root
+; Toolbar), tools are ToolbarToolItem subclasses that reach the toolbar through
+; the attached Toolbar object, and the available length is root.length. A
+; tool's type is read-only in 3.30 (a tool without a foldout is a plain
+; button), setting it makes the whole document view fail to load. The
+; "Lock Touch" entries of the Settings and More Tools menus for a cramped
+; toolbar are left out of this port: there is no toolbar property on a tool any
+; more, and on the Paper Pro the toolbar has room for the button.
+; Source: touch-lock.qmd.in, encoded by Tools\Remarkable\encode-qmd.py.
+
+; Add rollTouchLocked property and toolbar button
+AFFECT [[/qt/qml/xofm/libs/toolbar/qml/ToolbarItem.qml]]
+    TRAVERSE [[Toolbar]]#[[root]]
+        LOCATE BEFORE ALL
+        INSERT {
+            property ~&bool&~ rollTouchLocked: ~&false&~
+            readonly property ~&int&~ rollTouchLockUnadjustedToolsCount: ~&Math&~.~&floor&~(~&root&~.~&length&~ / ~&ArkTokens&~.~&Style&~.~&variable&~.~&controlsHeight&~.~&large&~) - 1
+        }
+
+        ; The composition reads this to decide how many stock tools fit, so the
+        ; extension button must be subtracted here.
+        REPLACE [[showableToolsCount]] WITH {
+            readonly property ~&int&~ ~&showableToolsCount&~: {
+                ~&var&~ extensionButtonsShown = 0;
+                ~&for&~ (~&var&~ ~&i&~ = 0; ~&i&~ < ~&toolLayout&~.~&children&~.~&length&~; ~&i&~++) {
+                    ~&var&~ ~&child&~ = ~&toolLayout&~.~&children&~[~&i&~];
+                    ~&if&~ (~&child&~._isExtensionButton && ~&child&~.~&shouldShow&~) extensionButtonsShown++;
+                }
+                ~&return&~ ~&Math&~.~&floor&~(~&root&~.~&length&~ / ~&ArkTokens&~.~&Style&~.~&variable&~.~&controlsHeight&~.~&large&~) - 1 - extensionButtonsShown;
+            }
+        }
+
+        TRAVERSE [[Item]]#[[toolbar]] > [[GridLayout]]
+            LOCATE BEFORE [[Repeater]][.[[objectName]]=[["secondaryTools]]]
+            INSERT {
+                ~&ToolbarTool&~ {
+                    ~&id&~: rollTouchLockButton
+
+                    property ~&bool&~ _isExtensionButton: ~&true&~
+                    ~&iconSource&~: ~&root&~.rollTouchLocked ? "/home/root/xovi/exthome/own-assets/touch-lock/locked.svg" : "/home/root/xovi/exthome/own-assets/touch-lock/unlocked.svg"
+                    ~&enabled&~: ~&true&~
+                    ~&shouldShow&~: ~&root&~.rollTouchLockUnadjustedToolsCount > 7
+                    ~&visible&~: ~&root&~.~&expanded&~ && ~&shouldShow&~
+
+                    ~&onPressed&~: {
+                        ~&root&~.rollTouchLocked = !~&root&~.rollTouchLocked;
+                    }
+                }
+            }
+        END TRAVERSE
+    END TRAVERSE
+END AFFECT
+
+; Touch-blocking area and reset on close
+AFFECT [[/qml/device/view/documentview/DocumentView.qml]]
+    TRAVERSE [[FocusScope]]#[[root]] > [[Item]]#[[_uiContainer]]
+        LOCATE BEFORE [[ToolbarItem]]
+        INSERT {
+            ~&MultiPointTouchArea&~ {
+                ~&anchors&~.~&fill&~: ~&parent&~
+                ~&visible&~: ~&toolbar&~.rollTouchLocked
+                ~&mouseEnabled&~: ~&false&~
+                minimumTouchPoints: 1
+                maximumTouchPoints: 10
+                touchPoints: [
+                    TouchPoint {}, TouchPoint {}, TouchPoint {},
+                    TouchPoint {}, TouchPoint {}, TouchPoint {},
+                    TouchPoint {}, TouchPoint {}, TouchPoint {},
+                    TouchPoint {}
+                ]
+            }
+        }
+    END TRAVERSE
+
+    TRAVERSE [[FocusScope]]#[[root]]
+        REDEFINE [[close]]
+            LOCATE BEFORE {
+                ~&screenCastRotationProtection&~ = ~&true&~;
+            }
+            INSERT {
+                ~&toolbar&~.rollTouchLocked = ~&false&~;
+            }
+        END REDEFINE
+    END TRAVERSE
+END AFFECT
