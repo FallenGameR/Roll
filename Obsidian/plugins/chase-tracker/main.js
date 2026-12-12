@@ -14,7 +14,12 @@
  * убегающий: Йарно
  * колода: Подземье
  * дистанция: Средняя
+ * раунды: Рывок, Выстрел
  * ```
+ *
+ * раунды - манёвры противника по порядку раундов, имена карточек из
+ * Манёвры/<Догоняющий|Убегающий>. В раунде N панель кладёт N-й вместо карты
+ * наугад; дальше списка - снова наугад. Мастер перевыбирает в панели как обычно.
  *
  * Дистанцию меняют, перетаскивая токен убегающего по дорожке или щёлкая по
  * клетке. Дорожек две: в раунде догоняют двое, и у каждого своя дистанция,
@@ -23,9 +28,9 @@
  *
  * Карточки показываются печатными картами (image_banner). Ctrl-наведение даёт
  * обычный предпросмотр заметки, щелчок по большой карте - карту на весь экран,
- * двойной щелчок или Ctrl+щелчок - заметку во вкладке. Сцену раунда можно
- * вытянуть наугад или выбрать из колоды местности. Состояние панели хранится
- * в data.json плагина.
+ * двойной щелчок или Ctrl+щелчок - заметку во вкладке. Сцену тянет наугад
+ * кубик d12 рядом с DC или выбирают из колоды местности; со сменой раунда она
+ * не меняется. Состояние панели хранится в data.json плагина.
  */
 
 const { Plugin, ItemView, MarkdownRenderChild, MarkdownRenderer, Notice, parseYaml, setIcon, TFile } = require("obsidian");
@@ -35,6 +40,12 @@ const TRACKER_VIEW = "initiative-tracker-view";
 const ROOT = "DnD Lists n Rules/Rules/Погоня";
 const SCENES = `${ROOT}/Сцены`;
 const MOVES = `${ROOT}/Манёвры`;
+// Двенадцатигранник анфас: внешний пятиугольник, внутренний перевёрнутый и рёбра между ними.
+const D12_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+<polygon points="12,1.5 22.3,9 18.4,21 5.6,21 1.7,9"/>
+<polygon points="12,17.5 7.2,14 9,8.4 15,8.4 16.8,14"/>
+<path d="M12,1.5 L12,5.5 M9,8.4 L12,5.5 L15,8.4 M22.3,9 L16.8,14 M18.4,21 L12,17.5 L5.6,21 M1.7,9 L7.2,14"/>
+<text x="12" y="13.6" font-size="5" text-anchor="middle" fill="currentColor" stroke="none" font-weight="700">12</text></svg>`;
 const PLAYERS = "Adventure/Players/Characters";
 
 const DIST = [
@@ -107,6 +118,12 @@ const CSS = `
   border: 1px solid var(--cg); color: var(--text-normal); cursor: pointer; z-index: 2; }
 .chase-dc:hover { background: var(--background-modifier-hover); }
 .chase-dc.is-edit input { width: 3.5em; padding: 0 4px; height: 1.6em; }
+.chase-d12 { position: absolute; top: 14px; right: 82px; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
+  border-radius: 999px; border: 1px solid var(--cg); background: none; box-shadow: none; color: var(--text-normal); cursor: pointer; z-index: 2; }
+.chase-d12:hover { background: var(--background-modifier-hover); }
+.chase-d12 svg { width: 20px; height: 20px; }
+.chase-d12.is-rolling svg { animation: chase-d12-spin 0.45s ease-out; }
+@keyframes chase-d12-spin { from { transform: rotate(-200deg) scale(0.7); } to { transform: rotate(0) scale(1); } }
 .chase-group { position: relative; --cg: var(--interactive-accent); margin: 12px 0; padding: 4px 12px 10px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--cg) 45%, transparent); border-left: 5px solid var(--cg); }
 .chase-group.is-soft { border-color: var(--background-modifier-border); border-left-color: color-mix(in srgb, var(--cg) 40%, var(--background-modifier-border)); }
 .chase-group > .chase-h:first-child, .chase-group > .chase-deck:first-child { margin-top: 6px; }
@@ -443,9 +460,9 @@ class Chase {
             const n = this.pairs().length;
             this.state.pair = n ? (((this.state.pair + d) % n) + n) % n : 0;
             this.state.moves = {};
-            // Новый раунд: колоды снова раскрываются до первого выбора и сворачиваются после.
-            for (const k of ["open:scene", "open:fug", "open:p0", "open:p1"]) delete this.plugin.ui[k];
-            if (d > 0) this.drawScene();
+            // Новый раунд: колоды манёвров снова раскрываются до первого выбора.
+            // Сцена остаётся прежней: новую Мастер тянет кубиком d12 или выбирает сам.
+            for (const k of ["open:fug", "open:p0", "open:p1"]) delete this.plugin.ui[k];
             this.commit();
         }
     }
@@ -936,6 +953,14 @@ class Chase {
 
     /* DC в углу блока сцены; щелчок превращает его в поле, Enter или уход - сохранить, Esc - отмена. */
     renderDc(box) {
+        // Рядом с DC - кубик d12: вытянуть сцену наугад из текущей колоды.
+        const die = box.createEl("button", { cls: "chase-d12", attr: { "aria-label": "Вытянуть сцену наугад" } });
+        die.innerHTML = D12_SVG;
+        die.onclick = () => {
+            die.addClass("is-rolling");
+            this.drawScene();
+            setTimeout(() => this.commit(), 300);
+        };
         const dc = box.createDiv({ cls: "chase-dc", text: `DC ${this.conf.dc}`, attr: { "aria-label": "Сложность простых проверок погони. Щелчок - поменять" } });
         dc.onclick = () => {
             dc.empty();
@@ -987,9 +1012,16 @@ class Chase {
         const moves = (role) => (role === "Убегающий" ? FUGITIVE_MOVES : PURSUER_MOVES);
         // За противника карту манёвра тянет плагин, наугад, как сцену: каждый новый
         // раунд, после сброса и при смене ролей. Мастер может переложить её руками.
+        // Если в блоке задан манёвр на этот раунд (раунды: Рывок, Выстрел), берётся он.
         if (!this.state.moves.fug) {
             const pool = this.moveFiles(foe, moves(foe));
-            if (pool.length) {
+            const planned = (this.conf.rounds || [])[this.state.round - 1];
+            const want = planned && pool.find((f) => f.basename.toLowerCase() === planned.toLowerCase());
+            if (planned && !want) new Notice(`Погоня: манёвра "${planned}" нет в колоде "${foe}"`);
+            if (want) {
+                this.state.moves.fug = want.path;
+                this.persist(this.conf, this.state);
+            } else if (pool.length) {
                 this.state.moves.fug = pool[Math.floor(Math.random() * pool.length)].path;
                 this.persist(this.conf, this.state);
             }
@@ -1024,6 +1056,7 @@ function parseConf(source) {
         start: distIndex(pick("дистанция", "start"), 1),
         pursuers: asList(pick("догоняющие", "pursuers")),
         dc: Number(pick("сложность", "dc")) || 12,
+        rounds: asList(pick("раунды", "rounds")),
     };
 }
 
@@ -1221,7 +1254,7 @@ module.exports = class ChaseTrackerPlugin extends Plugin {
     async startFrom(blockConf) {
         const conf = this.data.conf;
         Object.assign(conf, { fugitive: blockConf.fugitive, deck: blockConf.deck, start: blockConf.start,
-            dc: blockConf.dc, flee: blockConf.flee });
+            dc: blockConf.dc, flee: blockConf.flee, rounds: blockConf.rounds || [] });
         const note = conf.fugitive ? this.app.metadataCache.getFirstLinkpathDest(conf.fugitive, "") : null;
         conf.foeToken = note instanceof TFile ? this.creatureToken({ name: conf.fugitive, path: note.path }) : null;
         this.data.state = migrate(freshState(conf), conf);
@@ -1237,6 +1270,7 @@ module.exports = class ChaseTrackerPlugin extends Plugin {
         const name = foe ? (typeof foe.getName === "function" ? foe.getName() : foe.display || foe.name) : "";
         const conf = this.data.conf;
         conf.fugitive = String(name || "").trim();
+        conf.rounds = [];  // манёвры по раундам задаёт только блок chase
         conf.foeToken = foe ? this.creatureToken(foe) : null;
         this.data.state = migrate(freshState(conf), conf);
         await this.saveData(this.data);

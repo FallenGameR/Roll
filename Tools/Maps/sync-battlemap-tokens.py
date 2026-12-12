@@ -18,7 +18,17 @@
   * именного NPC, у которого есть свой токен в `_img/npc/tokens`, ставит
     этим токеном вместо кружка его статблока;
   * токены, которые не относятся к этому бою ни до правки, ни после, не
-    трогает: на листе бывают и сознательно поставленные Мастером.
+    трогает: на листе бывают и сознательно поставленные Мастером. Союзников
+    (`ally`) тоже не трогает;
+  * бои одной локации делят токены. Именной NPC ставится на лист один раз:
+    если он уже стоит в другой комнате, бой берёт его оттуда. Существа, которые
+    стоят не в комнате своего боя, помечают в блоке комментарием YAML
+    (трекер его не видит): `# токены: <раздел>` - весь бой,
+    `# токены: <раздел>: <Существо>[, ...]` - только эти. Бой «Порчи в
+    столовой» с `# токены: 8. Двор: Лиановая порча` считает веточных у
+    столовой, а лиановых у значка двора;
+  * номер, который у токена уже стоит и нужен, оставляет: новые номера
+    получают только новые токены и токены с лишним номером;
   * дописывает в `## Embedded Files` строки картинок, которые на листе
     есть, а в списке пропали (ключ - sha1 от `file:`, `token:`, `map:` или
     `icon:` плюс путь или имя файла). Без них Excalidraw рисует пустые рамки.
@@ -135,19 +145,39 @@ def parse_line(s):
 
 
 def page_sections(page, text=None):
+    """Раздел -> блоки боя. Комментарий в блоке (YAML его пропускает, трекер
+    тоже) говорит, где стоят существа, если не в комнате своего боя:
+    `# токены: <раздел>` - весь бой, `# токены: <раздел>: <Существо>[, ...]` -
+    только эти существа (по статблоку или подписи из строки блока). Бой в
+    столовой, а лиановые ждут у колодца: `# токены: 8. Двор: Лиановая порча`.
+    Таких строк в блоке может быть несколько."""
     t = text if text is not None else open(page, encoding='utf-8').read()
     out = {}
     for s in re.split(r'(?m)^(?=# )', t):
         if not s.startswith('# '):
             continue
         h = s.split('\n', 1)[0][2:].strip()
-        blocks = []
         for b in re.findall(r'```encounter\n(.*?)```', s, re.S):
             b = re.sub(r'(?m)^>\s?', '', b)
-            lines = [parse_line(x) for x in b.split('\n')]
-            blocks.append([x for x in lines if x])
-        if blocks:
-            out[h] = blocks
+            moves = []  # (раздел, имена или None)
+            for w in re.findall(r'(?m)^\s*#\s*токены\s*:\s*(.+?)\s*$', b):
+                if ':' in w:
+                    sec, names = w.rsplit(':', 1)
+                    moves.append((sec.strip(), {norm(x) for x in names.split(',') if x.strip()}))
+                else:
+                    moves.append((w, None))
+            parts = {}
+            for x in (parse_line(y) for y in b.split('\n')):
+                if not x:
+                    continue
+                dest = h
+                for sec, names in moves:
+                    if names is None or norm(x[1]) in names or norm(x[2]) in names:
+                        dest = sec
+                        break
+                parts.setdefault(dest, []).append(x)
+            for dest, lines in parts.items():
+                out.setdefault(dest, []).append(lines)
     return out
 
 
@@ -209,7 +239,7 @@ def sync(ONLY, write, base):
             for b in blocks:
                 for n, sb, label, ally in b:
                     info = resolve(sb, label)
-                    if info:
+                    if info and not ally:
                         old_bases.setdefault(sec, set()).add(info[0])
         sheets = glob.glob(V + rf'\_img\maps\battles\Battlemap - {glob.escape(loc)}*.excalidraw.md')
         if not sheets:
@@ -302,11 +332,11 @@ def sync(ONLY, write, base):
                         have.setdefault(p_npc, []).append(e)
                         need_npc -= 1
                 plan[sec] = (want, groups, have)
-            # Проход 2: бои одной локации делят токены. Комнате не хватает -
-            # а в другой комнате листа того же существа стоит не меньше, чем
-            # нужно: бой берёт токены оттуда (лиановые у колодца для боя в
-            # столовой, Граннок из лаборатории для тревоги во дворе). Там они
-            # считаются занятыми: не убираются, нумеруются по крупному бою.
+            # Проход 2: именной NPC - один человек на весь лист. Если его токен
+            # уже стоит в другой комнате, бой берёт его оттуда (Граннок в
+            # лаборатории - он же в тревоге во дворе), а там он не убирается.
+            # Обычных существ так не делим: гоблины соседнего зала - другие
+            # гоблины; общие для двух боёв помечают в блоке `# токены: <раздел>`.
             on_sheet = {}
             for r, es in own.items():
                 for e in es:
@@ -315,7 +345,7 @@ def sync(ONLY, write, base):
             for sec, (want, groups, have) in plan.items():
                 for info, need in want.items():
                     p = info[0]
-                    if len(have.get(p, [])) >= need:
+                    if not p.startswith('_img/npc/tokens/') or len(have.get(p, [])) >= need:
                         continue
                     donors = [(len(es), r) for (r, q), es in on_sheet.items() if q == p and r != sec and len(es) >= need]
                     if not donors:
