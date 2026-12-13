@@ -181,7 +181,11 @@
 <div class="error" id="error"></div>
 <script>
   const $ = (id) => document.getElementById(id);
-  let busy = false;
+  // Занятость по блокам: пока грузится модель диктовки, плейлист запускается
+  // и останавливается независимо, и наоборот.
+  const busy = { d: false, w: false };
+  const GROUP = { d: "#d-toggle, #d-clear, #d-dict, #d-chime, #d-engine-btn, .eng", w: "#w-start, #w-stop, #w-browser, #w-here" };
+  const lock = (g, on) => document.querySelectorAll(GROUP[g]).forEach((b) => (b.disabled = on));
   let winampUrl = "";
   let lastPhrase = null;
   let lastAt = null;
@@ -264,17 +268,21 @@
     // Работает ли диктовка, видно по цвету точки; в строке только подсказка.
     $("d-dot").classList.toggle("on", s.dictation);
     $("d-dot").title = s.dictation ? "работает" : "остановлена";
-    $("d-state").textContent = s.dictation ? "жми Copilot, Menu или правую Win" : "";
-    $("d-toggle").textContent = s.dictation ? "Остановить" : "Запустить";
-    $("d-toggle").disabled = busy;
-    $("d-clear").disabled = busy;
+    if (!busy.d) {
+      $("d-state").textContent = s.dictation ? "жми Copilot, Menu или правую Win" : "";
+      $("d-toggle").textContent = s.dictation ? "Остановить" : "Запустить";
+      $("d-toggle").disabled = false;
+      $("d-clear").disabled = false;
+    }
     if (s.lastPhrase !== lastPhrase) { lastPhrase = s.lastPhrase; loadLog(); }
 
     winampUrl = s.winampUrl;
     $("w-dot").classList.toggle("on", s.winamp);
-    $("w-state").textContent = s.winamp ? "страница поднята" : "остановлена";
-    $("w-start").disabled = busy || s.winamp;
-    $("w-stop").disabled = busy || !s.winamp;
+    if (!busy.w) {
+      $("w-state").textContent = s.winamp ? "страница поднята" : "остановлена";
+      $("w-start").disabled = s.winamp;
+      $("w-stop").disabled = !s.winamp;
+    }
     $("w-links").hidden = !s.winamp;
   }
 
@@ -286,27 +294,29 @@
   }
 
   async function call(path, label) {
-    busy = true;
+    const g = label[0];
+    busy[g] = true;
     $("error").textContent = "";
     $(label).textContent = "минутку...";
-    document.querySelectorAll("button:not(#r-clear):not(.eng)").forEach((b) => (b.disabled = true));
+    lock(g, true);
     try {
       const data = await post(path);
-      busy = false;
+      busy[g] = false;
+      lock(g, false);
       render(data);
     } catch (e) {
       $("error").textContent = e.message;
     } finally {
-      busy = false;
+      busy[g] = false;
+      lock(g, false);
       refresh();
     }
   }
 
   async function refresh() {
-    if (busy) return;
     try {
       const res = await fetch("/api/status", { method: "POST" });
-      if (res.ok && !busy) render(await res.json());
+      if (res.ok) render(await res.json());
     } catch { /* расширение перезапускается */ }
   }
 
@@ -373,22 +383,23 @@
   engineButtons.forEach((button) => (button.onclick = async () => {
     engineMenu.hidden = true;
     if (engineBusy || button.classList.contains("on")) return;
-    busy = engineBusy = true;
+    busy.d = engineBusy = true;
     $("error").textContent = "";
     $("d-state").textContent = "меняю движок...";
     markEngine(button.dataset.engine);
-    document.querySelectorAll("button:not(#r-clear)").forEach((b) => (b.disabled = true));
+    lock("d", true);
     try {
       const data = await post("/api/dictation/engine/set", { engine: button.dataset.engine });
       showEngine(data);
-      busy = false;
+      busy.d = false;
+      lock("d", false);
       render(data);
     } catch (e) {
       $("error").textContent = e.message;
       post("/api/dictation/engine").then(showEngine).catch(() => {});
     } finally {
-      busy = engineBusy = false;
-      engineBox.querySelectorAll("button").forEach((b) => (b.disabled = false));
+      busy.d = engineBusy = false;
+      lock("d", false);
       refresh();
     }
   }));
