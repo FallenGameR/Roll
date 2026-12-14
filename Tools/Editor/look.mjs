@@ -108,7 +108,7 @@ const RATING = { like: "нравится" };
 function slot(x) {
     if (x && typeof x === "object") {
         const label = x.label ? String(x.label) : "";
-        return { path: x.path ? String(x.path) : null, label, reference: !!x.reference || /^референс/i.test(label) };
+        return { path: x.path ? String(x.path) : null, label, hint: x.hint ? String(x.hint) : "", reference: !!x.reference || /^референс/i.test(label) };
     }
     return { path: String(x), label: "" };
 }
@@ -157,12 +157,13 @@ function view(state) {
         images: g.images.map((s, ii) => {
             const st = stat(s.path);
             const ok = !!st && st.size > 0;
-            total++; if (ok) ready++;
+            // Референс не рисуется, в счёт съёмки он не идёт.
+            if (!s.reference) { total++; if (ok) ready++; }
             const m = { ...(s.path ? state.marks[markKey(s.path)] ?? {} : {}) };
             // Недолгое время «скрыта» была оценкой; теперь это отдельный признак.
             if (m.rating === "hide") { m.rating = undefined; m.hidden = true; }
             return {
-                gi, ii, path: s.path, label: s.label,
+                gi, ii, path: s.path, label: s.label, hint: s.hint ?? "",
                 name: s.path ? basename(s.path) : (s.label || `кадр ${ii + 1}`),
                 ready: ok, v: ok ? Math.round(st.mtimeMs) : 0, alpha: ok && hasAlpha(s.path, st),
                 ...m, reference: !!s.reference, hidden: m.hidden ?? !!s.reference,
@@ -318,7 +319,7 @@ export const actions = {
             for (const s of (input.images ?? []).map(slot)) {
                 if (g.images.some((x) => x.path && markKey(x.path) === markKey(s.path))) continue;
                 const free = g.images.find((x) => !x.path);
-                if (free) { free.path = s.path; if (s.label) free.label = s.label; }
+                if (free) { free.path = s.path; if (s.label) free.label = s.label; if (s.hint) free.hint = s.hint; }
                 else g.images.push(s);
             }
             await save(session, id, state);
