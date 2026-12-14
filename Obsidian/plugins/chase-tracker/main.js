@@ -50,6 +50,65 @@ const D12_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 <path d="M12,1.5 L12,5.5 M9,8.4 L12,5.5 L15,8.4 M22.3,9 L16.8,14 M18.4,21 L12,17.5 L5.6,21 M1.7,9 L7.2,14"/>
 <text x="12" y="13.6" font-size="5" text-anchor="middle" fill="currentColor" stroke="none" font-weight="700">12</text></svg>`;
 const PLAYERS = "Adventure/Players/Characters";
+
+/*
+ * Наши кнопки в панели Initiative Tracker 13.x живут в общей группе
+ * .roll-tracker-actions справа в ряду .buttons .clean, перед "⋯" (More tracker
+ * actions). Встроенные Set player initiative, Save, Load, журнал и Player View
+ * Мастеру не нужны и прячутся; Add заменяет наш "+" (жмёт спрятанную Add:
+ * встроенную кнопку не переделываем, ею владеет svelte). Группу создаёт тот
+ * плагин, что пришёл первым; порядок в ней задаёт data-order. Всё двигается,
+ * только если стоит не на месте: иначе MutationObserver зациклится.
+ */
+const TRACKER_HIDDEN = ["Set player initiative", "Add", "Save", "Load", "Open log file", "Open player view"];
+
+function trackerActions(container) {
+    const buttons = container.querySelector(".buttons");
+    if (!buttons) return null;
+    const host = buttons.querySelector(".clean") || buttons;
+    let add = null;
+    for (const b of buttons.querySelectorAll("button")) {
+        const key = b.getAttribute("aria-label") || b.textContent.trim();
+        if (!TRACKER_HIDDEN.includes(key)) continue;
+        if (key === "Add") add = b;
+        if (b.style.display !== "none") b.style.display = "none";
+    }
+    const menu = host.querySelector(':scope > [aria-label="More tracker actions"]');
+    if (menu && menu.style.padding !== "0px 8px") menu.style.padding = "0 8px";
+    let group = host.querySelector(":scope > .roll-tracker-actions");
+    if (!group) {
+        group = createDiv({ cls: "roll-tracker-actions" });
+        group.style.cssText = "display:flex;align-items:center;gap:4.8px;flex-wrap:nowrap";
+    }
+    if (group.parentElement !== host || (menu && group.nextSibling !== menu)) host.insertBefore(group, menu || null);
+    if (add) {
+        let plus = group.querySelector(".roll-tracker-add");
+        if (!plus) plus = trackerButton("roll-tracker-add", "plus", "Добавить в бой", () => {
+            const real = container.querySelector(".buttons .clean button.roll-tracker-native-add")
+                || [...container.querySelectorAll(".buttons button")].find((b) => b.textContent.trim() === "Add");
+            if (real) real.click();
+        });
+        add.classList.add("roll-tracker-native-add");
+        placeTrackerAction(group, plus, 0);
+    }
+    return group;
+}
+
+/* Кнопка-значок в стиле встроенных кнопок трекера: в рамке, высотой с них. */
+function trackerButton(cls, icon, label, onclick) {
+    const b = createEl("button", { cls, attr: { "aria-label": label, type: "button" } });
+    setIcon(b, icon);
+    b.addEventListener("click", onclick);
+    return b;
+}
+
+function placeTrackerAction(group, el, order) {
+    el.dataset.order = String(order);
+    if (el.style.padding !== "0px 8px") el.style.padding = "0 8px";
+    const next = [...group.children].find((c) => c !== el && Number(c.dataset.order) > order) || null;
+    if (el.parentElement === group && el.nextElementSibling === next) return;
+    group.insertBefore(el, next);
+}
 // Шестигранник: грань с шестью точками.
 const D6_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
 <rect x="3" y="3" width="18" height="18" rx="3.5"/>
@@ -1479,22 +1538,15 @@ module.exports = class ChaseTrackerPlugin extends Plugin {
         }
     }
 
+    /* Кнопка погони - третья в общей группе наших кнопок трекера, после инициативы отряда и монстров. */
     injectButton(container) {
-        const row = container.querySelector(".buttons .clean") || container.querySelector(".buttons");
-        if (!row) return;
-        if (row.querySelector(".chase-start-button")) return this.placeButton(row);
-        const b = createDiv({ cls: "clickable-icon chase-start-button", attr: { "aria-label": "Начать погоню" } });
-        setIcon(b, "footprints");
-        b.addEventListener("click", () => this.startFromTracker());
-        row.appendChild(b);
-        this.placeButton(row);
-    }
-
-    /* Кнопка погони стоит сразу за "Инициативой монстров"; та вставляется позже, поэтому место правится каждый раз. */
-    placeButton(row) {
-        const b = row.querySelector(".chase-start-button");
-        const monsters = row.querySelector(".monster-initiative-button");
-        if (b && monsters && monsters.nextSibling !== b) row.insertBefore(b, monsters.nextSibling);
+        const group = trackerActions(container);
+        if (!group) return;
+        let b = container.querySelector(".chase-start-button");
+        if (!b) {
+            b = trackerButton("chase-start-button", "footprints", "Начать погоню", () => this.startFromTracker());
+        }
+        placeTrackerAction(group, b, 3);
     }
 
     trackerCreatures() {
@@ -1576,6 +1628,15 @@ module.exports = class ChaseTrackerPlugin extends Plugin {
     onunload() {
         for (const o of this.observers || []) o.disconnect();
         document.querySelectorAll(".chase-start-button").forEach((el) => el.remove());
+        document.querySelectorAll(".roll-tracker-actions:empty").forEach((el) => el.remove());
+        // Встроенные кнопки трекера возвращаются; если второй наш плагин жив, он спрячет их снова.
+        document.querySelectorAll(".roll-tracker-actions .roll-tracker-add").forEach((el) => el.remove());
+        document.querySelectorAll(".roll-tracker-actions:empty").forEach((el) => el.remove());
+        document.querySelectorAll(".buttons button").forEach((el) => {
+            const key = el.getAttribute("aria-label") || el.textContent.trim();
+            if (TRACKER_HIDDEN.includes(key)) el.style.display = "";
+            if (key === "More tracker actions") el.style.padding = "";
+        });
         if (this.style) this.style.remove();
     }
 };

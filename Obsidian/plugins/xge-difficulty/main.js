@@ -84,15 +84,14 @@ const SOLO = {
 };
 
 /** Границы по доле отряда: полегче считают как две трети, смертельный как полтора. */
+// Три полосы шкалы. Сверх смертельного (от 1,55) - тоже смертельный, только
+// с запасом: отдельной полосой он читался как текущая оценка.
 const GRADES = [
-    { name: "Лёгкий", from: 0, cls: "easy" },
-    { name: "Честный", from: 0.83, cls: "medium" },
-    { name: "Смертельный", from: 1.25, cls: "deadly" },
-    { name: "Сверх смертельного", from: 1.55, cls: "deadly" },
+    { name: "Лёгкий", from: 0, cls: "easy", color: "color-mix(in srgb, var(--color-green) 40%, var(--background-modifier-border))" },
+    { name: "Честный", from: 0.83, cls: "medium", color: "color-mix(in srgb, var(--color-orange) 40%, var(--background-modifier-border))" },
+    { name: "Смертельный", from: 1.25, cls: "deadly", color: "color-mix(in srgb, var(--color-red) 40%, var(--background-modifier-border))" },
 ];
-// Шкала полоски: с ней жёлтая зона трекера (0.33-0.66) ложится на честный бой,
-// а красная начинается со смертельного.
-const BAR_MAX = 1.9;
+const OVER = 1.55;
 
 function parseCr(value) {
     if (typeof value === "number") return value;
@@ -157,9 +156,18 @@ function countFactor(n) {
     return 2;
 }
 
-function r2(x) {
-    return x.toFixed(2).replace(".", ",");
+/** Число героев с одним знаком после запятой: 7,5. */
+function num(x) {
+    const n = Math.round(x * 10) / 10;
+    return Number.isInteger(n) ? String(n) : n.toFixed(1).replace(".", ",");
 }
+
+/** "7 персонажей", "4,1 персонажа": дробное число берёт родительный падеж единственного. */
+function heroes(x) {
+    const n = Math.round(x * 10) / 10;
+    return `${num(n)} ${Number.isInteger(n) ? plural(n, "персонаж", "персонажа", "персонажей") : "персонажа"}`;
+}
+
 
 function fmtFactor(f) {
     if (Math.abs(f - 1 / 3) < 1e-6) return "1/3";
@@ -216,7 +224,8 @@ module.exports = class XgeDifficultyPlugin extends Plugin {
         store.difficulty = wrapped;
 
         this.observer = new MutationObserver(() => this.paintHeaders());
-        this.observer.observe(document.body, { childList: true, subtree: true });
+        // characterData: трекер обновляет число сложности правкой текстового узла.
+        this.observer.observe(document.body, { childList: true, subtree: true, characterData: true });
         // Шапка и полоска берут стор один раз при создании: пересобираем панели.
         this.rebuildTrackerViews();
     }
@@ -273,7 +282,7 @@ module.exports = class XgeDifficultyPlugin extends Plugin {
             if (each === null) {
                 const s = soloShare(level, party, cr);
                 solo += s;
-                solos.push(`${m.display || m.name} ${r2(s)}`);
+                solos.push({ name: m.display || m.name, share: s });
             } else {
                 worth += each;
             }
@@ -282,17 +291,23 @@ module.exports = class XgeDifficultyPlugin extends Plugin {
         const foes = monsters.length;
         const factor = countFactor(foes);
         const table = party ? worth / party : 0;
-        const raw = solo + table;
         const ratio = solo + table * factor;
         const grade = [...GRADES].reverse().find((g) => ratio >= g.from) || GRADES[0];
         const w = Math.round(worth * 10) / 10;
-        const lines = [`${grade.name} бой: доля ${r2(ratio)}.`];
-        if (solos.length) lines.push(`Одиночки по своей таблице: ${solos.join(", ")}.`);
-        if (worth) lines.push(
-            `${solos.length ? "Остальные" : "Монстры"} стоят ${fmt(w)} ${plural(w, "персонажа", "персонажей", "персонажей")}, ` +
-            `в отряде ${party}: доля ${r2(table)}, × ${fmtFactor(factor)} за ${foes} ${plural(foes, "врага", "врагов", "врагов")}.`);
-        if (solos.length && worth) lines.push(`Без множителя было бы ${r2(raw)}.`);
-        lines.push("Лёгкий - около 2/3, честный - 1, смертельный - до 1,5.");
+        // Расчёт словами Занатара: монстры - эквивалент стольких-то персонажей, и это
+        // сравнивается с числом персонажей в отряде.
+        this.party = party;
+        const H = (x) => heroes(x * party);
+        const lines = [`${grade.name} бой${ratio >= OVER ? " с запасом" : ""}: враги - эквивалент ${H(ratio)}, в отряде ${party}.`];
+        if (worth && (factor !== 1 || solos.length)) lines.push(
+            `По таблице Занатара ${solos.length ? "остальные монстры" : "монстры"} - эквивалент ${heroes(w)}.`);
+        if (worth && factor < 1) lines.push(
+            `Врагов ${foes === 1 ? "один" : "двое"}: ${foes === 1 ? "у одного монстра" : "у двоих"} мало действий за раунд, ` +
+            `отряд разбирается с ${foes === 1 ? "ним" : "ними"} быстрее, поэтому их стоимость умножается на ${fmtFactor(factor)}: ${H(table * factor)}.`);
+        if (worth && factor > 1) lines.push(
+            `Врагов ${foes}: толпа бьёт чаще, чем отряд успевает её проредить, поэтому их стоимость умножается на ${fmtFactor(factor)}: ${H(table * factor)}.`);
+        for (const x of solos) lines.push(`${x.name} слишком силён для общей таблицы и считается отдельно, как одиночка: эквивалент ${H(x.share)}.`);
+        lines.push(`Для отряда из ${party}: лёгкий - до ${num(GRADES[1].from * party)}, честный - до ${num(GRADES[2].from * party)}, дальше смертельный.`);
         const summary = party && monsters.length ? lines.join("\n") : "Нет отряда или монстров.";
         return {
             difficulty: {
@@ -303,10 +318,9 @@ module.exports = class XgeDifficultyPlugin extends Plugin {
                 title: "Сложность",
                 intermediateValues: [],
             },
-            thresholds: [
-                ...GRADES.map((g) => ({ displayName: g.name, minValue: g.from })),
-                { displayName: "Шкала", minValue: BAR_MAX },
-            ],
+            // Шкала 13.x делит полосы поровну, служебная граница 1.9 ей не нужна:
+            // она рисовалась бы лишней полосой "Шкала".
+            thresholds: GRADES.map((g) => ({ displayName: g.name, minValue: g.from })),
             labels: ["Лёгкий", "Смертельный"],
         };
     }
@@ -318,6 +332,72 @@ module.exports = class XgeDifficultyPlugin extends Plugin {
         for (const el of document.querySelectorAll(".initiative-tracker-xp.encounter-xp")) {
             if (el.textContent !== text) el.textContent = text;
             el.setAttribute("aria-label", this.current.difficulty.summary);
+        }
+        this.paintBands();
+    }
+
+    /*
+     * Шкала сложности Initiative Tracker 13.x (.difficulty-bands-container). Для
+     * системы dnd5e трекер сам зовёт первую полосу "Trivial" и пишет у числа
+     * "XP"; у нас это скольким персонажам равны монстры. Здесь только перевод готового DOM, и каждый
+     * текст пишется, лишь если он другой: иначе наблюдатель зациклится.
+     */
+    paintBands() {
+        // Текст меняется в самом текстовом узле: замена textContent выбросила бы
+        // узел, который трекер дальше обновляет сам, и на экране застыло бы старое.
+        const set = (el, value) => {
+            if (!el || el.textContent === value) return;
+            const node = [...el.childNodes].find((n) => n.nodeType === 3);
+            if (node) node.data = value;
+            else el.textContent = value;
+        };
+        const aria = (el, value) => { if (el.getAttribute("aria-label") !== value) el.setAttribute("aria-label", value); };
+        const name = (n) => (n === "Trivial" ? GRADES[0].name : n);
+        const range = (label) => {
+            let m = /^(.+?): ([\d.,]+) to (?:below|at most) ([\d.,]+) XP\.$/.exec(label);
+            if (m) return `${name(m[1])}: эквивалент от ${num(Number(m[2]) * this.party)} до ${num(Number(m[3]) * this.party)} персонажей`;
+            m = /^(.+?): (?:at least|above) ([\d.,]+) XP\. No upper limit\.$/.exec(label);
+            if (m) return `${name(m[1])}: эквивалент от ${num(Number(m[2]) * this.party)} персонажей`;
+            return null;
+        };
+        for (const box of document.querySelectorAll(".difficulty-bands-container")) {
+            const caption = box.querySelector(".difficulty-caption");
+            const value = caption && caption.querySelector(":scope > span");
+            if (value && /XP$/.test(value.textContent.trim())) {
+                set(value, `эквивалент ${heroes(this.current.difficulty.value * this.party)}`);
+                aria(value, `Скольким персонажам равны монстры по Занатару; в отряде ${this.party}`);
+            }
+            const details = box.querySelector(".difficulty-details-toggle");
+            if (details && details.textContent.trim() === "Details") {
+                set(details, "Расчёт");
+                aria(details, "Как посчитана сложность");
+            }
+            for (const el of box.querySelectorAll(".difficulty-band, .legend-item")) {
+                const label = el.getAttribute("aria-label");
+                const fixed = label && range(label);
+                if (fixed) aria(el, fixed);
+                const said = el.getAttribute("aria-description");
+                const told = said && range(said);
+                if (told && said !== told) el.setAttribute("aria-description", told);
+            }
+            // В .legend-name лежит точка <i> и текст: меняется только текстовый узел.
+            for (const el of box.querySelectorAll(".legend-name")) {
+                for (const node of el.childNodes) {
+                    if (node.nodeType !== 3 || !node.textContent.trim()) continue;
+                    const fixed = node.textContent.replace("Trivial", GRADES[0].name);
+                    if (fixed !== node.textContent) node.textContent = fixed;
+                }
+            }
+            // Свой приглушённый цвет каждой полосе и точке легенды: у трекера все,
+            // кроме первой, одного яркого цвета. Метка data-xge - чтобы не красить дважды.
+            const paint = (el, i) => {
+                const c = GRADES[i] && GRADES[i].color;
+                if (!c || !el || el.dataset.xge === String(i)) return;
+                el.style.backgroundColor = c;
+                el.dataset.xge = String(i);
+            };
+            box.querySelectorAll(".difficulty-band").forEach((el, i) => paint(el, i));
+            box.querySelectorAll(".legend-item").forEach((el, i) => paint(el.querySelector(".legend-name > i"), i));
         }
     }
 };

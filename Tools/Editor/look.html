@@ -220,10 +220,10 @@ async function pollTabs(){
     const p = t.progress, done = p ? p.done : t.ready, total = p ? p.total : t.total;
     if (t.state !== "ждёт"){ st = "отправлено"; cls = "sent"; }
     // Номер кадра, который рисуется сейчас (референс не в счёт). Вкладка в очереди
-    // сервера (note со словами «в очереди») или ещё ни одного кадра без progress - «ждёт».
-    else if (done < total && ((p && /в очереди/i.test(p.note || "")) || (!p && done === 0))){ st = "ждёт"; cls = "shoot"; }
+    // сервера (note со словами «в очереди») или ещё ни одного кадра без progress - «в очереди».
+    else if (done < total && ((p && /в очереди/i.test(p.note || "")) || (!p && done === 0))){ st = "в очереди"; cls = "shoot"; }
     else if (done < total){ st = `кадр ${done + 1}/${total}`; cls = "shoot"; }
-    else { st = t.rated ? `ждёт · ✓${t.rated}` : "ждёт оценки"; cls = "wait"; }
+    else { st = t.rated ? `нравится ${t.rated}` : "оцени"; cls = "wait"; }
     return `<span class="tab${t.key === TAB ? " on" : ""}" data-t="${esc(t.key)}" title="${esc(t.title)}">${esc(t.title)}` +
       `<span class="st ${cls}">${esc(st)}</span>` +
       `<button class="x" title="${t.state !== "ждёт" ? "убрать вкладку" : "закрыть без оценки"}">✕</button></span>`;

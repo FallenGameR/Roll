@@ -39,7 +39,6 @@ Install-ObsidianKit -Vault 'C:\vaults\Новый волт' -Kit base, dnd
 |---|---|---|---|---|
 | fold-properties-always | base | Свойства всегда свёрнуты | Шапка свойств свёрнута в редакторе, в чтении и во всплывающем предпросмотре | - |
 | statblock-note-link | dnd | Ссылка из статблока на заметку | Ссылка на заметку монстра в макете статблока, чтобы открыть её из трекера | Fantasy Statblocks |
-| combatant-pane-reuse | dnd | Одна панель Combatant | Трекер открывает статблок в уже открытой панели, а не плодит новые | Initiative Tracker |
 | campaign-statblocks | dnd | Статблоки кампании | Макеты Монстр и Лист игрока с их стилями, которые не сносит обновление чужих плагинов | Fantasy Statblocks |
 | party-initiative | dnd | Инициатива отряда | Инициатива всего отряда одной строкой; игроки из `Adventure/Players` | Initiative Tracker |
 | timeline-links | dnd | Ссылки из таймлайна | Клик по карточке таймлайна в Bases открывает заметку | TTRPG Tools - Timeline |
@@ -47,6 +46,7 @@ Install-ObsidianKit -Vault 'C:\vaults\Новый волт' -Kit base, dnd
 | chase-tracker | phandelver | Погоня | Код-блок `chase` по правилам погони кампании | Initiative Tracker |
 | xge-difficulty | phandelver | Сложность боя по Занатару | Сложность боя в трекере по странице кампании вместо XP, с множителем за число врагов | Initiative Tracker |
 | combatant-npc-token | phandelver | Токен NPC в статблоке бойца | У именного NPC из бестиария в панели Combatant его токен из `_img/npc/tokens`, а не картинка твари | Initiative Tracker, Fantasy Statblocks |
+| tracker-tweaks | phandelver | Доводка трекера | Состояния по-русски со страницы кампании, окно Apply effect помнит место и открывает статблок в панели Combatant, метки бойцов в цвет каймы токенов, только текущие хиты, токен бойца при наведении на имя, Next turn без подписи | Initiative Tracker |
 | star-rating | map | Звёздный рейтинг | Поле Meta Bind с классом `stars` - пять кликабельных звёзд | Meta Bind |
 | map-preview-fields | map | Поля в предпросмотре карты | Поля Meta Bind работают в попапе заметки на карте | Map View, Meta Bind |
 | map-move-toggle | map | Переключатель перемещения на карте | Кнопка на карте: пока горит, маркеры тащатся пальцем или мышью, место пишется в `location`; вторая кнопка - светлая карта при тёмной теме | Map View |

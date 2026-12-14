@@ -10,6 +10,65 @@ const PLAYERS_FOLDER = "Adventure/Players";
 const MIN_INITIATIVE = -20;
 const MAX_INITIATIVE = 99;
 
+/*
+ * Наши кнопки в панели Initiative Tracker 13.x живут в общей группе
+ * .roll-tracker-actions справа в ряду .buttons .clean, перед "⋯" (More tracker
+ * actions). Встроенные Set player initiative, Save, Load, журнал и Player View
+ * Мастеру не нужны и прячутся; Add заменяет наш "+" (жмёт спрятанную Add:
+ * встроенную кнопку не переделываем, ею владеет svelte). Группу создаёт тот
+ * плагин, что пришёл первым; порядок в ней задаёт data-order. Всё двигается,
+ * только если стоит не на месте: иначе MutationObserver зациклится.
+ */
+const TRACKER_HIDDEN = ["Set player initiative", "Add", "Save", "Load", "Open log file", "Open player view"];
+
+function trackerActions(container) {
+    const buttons = container.querySelector(".buttons");
+    if (!buttons) return null;
+    const host = buttons.querySelector(".clean") || buttons;
+    let add = null;
+    for (const b of buttons.querySelectorAll("button")) {
+        const key = b.getAttribute("aria-label") || b.textContent.trim();
+        if (!TRACKER_HIDDEN.includes(key)) continue;
+        if (key === "Add") add = b;
+        if (b.style.display !== "none") b.style.display = "none";
+    }
+    const menu = host.querySelector(':scope > [aria-label="More tracker actions"]');
+    if (menu && menu.style.padding !== "0px 8px") menu.style.padding = "0 8px";
+    let group = host.querySelector(":scope > .roll-tracker-actions");
+    if (!group) {
+        group = createDiv({ cls: "roll-tracker-actions" });
+        group.style.cssText = "display:flex;align-items:center;gap:4.8px;flex-wrap:nowrap";
+    }
+    if (group.parentElement !== host || (menu && group.nextSibling !== menu)) host.insertBefore(group, menu || null);
+    if (add) {
+        let plus = group.querySelector(".roll-tracker-add");
+        if (!plus) plus = trackerButton("roll-tracker-add", "plus", "Добавить в бой", () => {
+            const real = container.querySelector(".buttons .clean button.roll-tracker-native-add")
+                || [...container.querySelectorAll(".buttons button")].find((b) => b.textContent.trim() === "Add");
+            if (real) real.click();
+        });
+        add.classList.add("roll-tracker-native-add");
+        placeTrackerAction(group, plus, 0);
+    }
+    return group;
+}
+
+/* Кнопка-значок в стиле встроенных кнопок трекера: в рамке, высотой с них. */
+function trackerButton(cls, icon, label, onclick) {
+    const b = createEl("button", { cls, attr: { "aria-label": label, type: "button" } });
+    setIcon(b, icon);
+    b.addEventListener("click", onclick);
+    return b;
+}
+
+function placeTrackerAction(group, el, order) {
+    el.dataset.order = String(order);
+    if (el.style.padding !== "0px 8px") el.style.padding = "0 8px";
+    const next = [...group.children].find((c) => c !== el && Number(c.dataset.order) > order) || null;
+    if (el.parentElement === group && el.nextElementSibling === next) return;
+    group.insertBefore(el, next);
+}
+
 /** Читает значение svelte-store, не оставляя подписки. */
 function readStore(store) {
     if (!store || typeof store.subscribe !== "function") return undefined;
@@ -380,6 +439,15 @@ module.exports = class PartyInitiativePlugin extends Plugin {
         this.observers = [];
         document.querySelectorAll("." + BUTTON_CLASS).forEach((el) => el.remove());
         document.querySelectorAll("." + MONSTER_BUTTON_CLASS).forEach((el) => el.remove());
+        document.querySelectorAll(".roll-tracker-actions:empty").forEach((el) => el.remove());
+        // Встроенные кнопки трекера возвращаются; если второй наш плагин жив, он спрячет их снова.
+        document.querySelectorAll(".roll-tracker-actions .roll-tracker-add").forEach((el) => el.remove());
+        document.querySelectorAll(".roll-tracker-actions:empty").forEach((el) => el.remove());
+        document.querySelectorAll(".buttons button").forEach((el) => {
+            const key = el.getAttribute("aria-label") || el.textContent.trim();
+            if (TRACKER_HIDDEN.includes(key)) el.style.display = "";
+            if (key === "More tracker actions") el.style.padding = "";
+        });
     }
 
     /**
@@ -400,23 +468,20 @@ module.exports = class PartyInitiativePlugin extends Plugin {
         }
     }
 
-    /** Ставит иконки рядом с остальными кнопками панели, если их там ещё нет. */
+    /** Ставит иконки в общую группу наших кнопок трекера (trackerActions). */
     injectButton(container) {
-        const row = container.querySelector(".buttons .clean") || container.querySelector(".buttons");
-        if (!row) return;
-        if (!row.querySelector("." + MONSTER_BUTTON_CLASS)) {
-            const monsters = createDiv({ cls: "clickable-icon " + MONSTER_BUTTON_CLASS });
-            monsters.setAttribute("aria-label", "Инициатива монстров");
-            setIcon(monsters, "swords");
-            monsters.addEventListener("click", () => this.openMonsters());
-            row.insertBefore(monsters, row.firstChild);
+        const group = trackerActions(container);
+        if (!group) return;
+        let button = container.querySelector("." + BUTTON_CLASS);
+        if (!button) {
+            button = trackerButton(BUTTON_CLASS, "list-ordered", "Инициатива отряда", () => this.open());
         }
-        if (row.querySelector("." + BUTTON_CLASS)) return;
-        const button = createDiv({ cls: "clickable-icon " + BUTTON_CLASS });
-        button.setAttribute("aria-label", "Инициатива отряда");
-        setIcon(button, "list-ordered");
-        button.addEventListener("click", () => this.open());
-        row.insertBefore(button, row.firstChild);
+        placeTrackerAction(group, button, 1);
+        let monsters = container.querySelector("." + MONSTER_BUTTON_CLASS);
+        if (!monsters) {
+            monsters = trackerButton(MONSTER_BUTTON_CLASS, "swords", "Инициатива монстров", () => this.openMonsters());
+        }
+        placeTrackerAction(group, monsters, 2);
     }
 
     getTracker() {
