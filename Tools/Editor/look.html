@@ -58,15 +58,10 @@
   .bgsw { width: 16px; height: 16px; padding: 0; border-radius: 4px; border: 1px solid var(--edge);
           opacity: .55; transition: opacity .15s; }
   .bgsw:hover { opacity: 1; }
-  .hide { border: 0; padding: 2px; line-height: 0; color: var(--muted); opacity: .55; transition: opacity .15s; }
-  .hide:hover:not(:disabled) { opacity: 1; }
-  .hide svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+  /* Шапка карточки переключает видимость: щелчок сворачивает и разворачивает. */
+  .card > .bar { cursor: pointer; }
   .card.hidden { box-shadow: none; grid-column: 1 / -1; }
   .card.hidden > .bar { border-bottom: 0; padding: 3px 8px; }
-  .card.hidden > .bar { cursor: pointer; }
-  .unhide { border: 0; padding: 2px; line-height: 0; color: var(--muted); opacity: .55; transition: opacity .15s; }
-  .unhide:hover:not(:disabled) { opacity: 1; }
-  .unhide svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
   .pick { border: 0; padding: 2px; line-height: 0; color: var(--muted); }
   .pick svg { width: 20px; height: 20px; transition: transform .12s; }
   .pick .ring { fill: none; stroke: currentColor; stroke-width: 1.4; opacity: .7; }
@@ -186,8 +181,6 @@ function nextBg(im){
 // Отметка «нравится» - кружок с галочкой: пустой контур или заливка
 // шалфейным, тем же цветом, что полоса прогресса.
 const PICK = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="ring" cx="12" cy="12" r="10"/><path class="tick" d="M7.2 12.4l3.2 3.2 6.4-6.8"/></svg>`;
-const EYE_OFF = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.3-6 9-6c1.6 0 3 .5 4.2 1.1M21 12s-3.3 6-9 6c-1.6 0-3-.5-4.2-1.1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M4 20L20 4"/></svg>`;
-const EYE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const EXPAND = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>`;
 const ICON_ONE = `<svg viewBox="0 0 18 14"><rect x="3" y="1" width="12" height="12" rx="1.5"/></svg>`;
 const ICON_TWO = `<svg viewBox="0 0 18 14"><rect x="0.5" y="2" width="8" height="10" rx="1.5"/><rect x="9.5" y="2" width="8" height="10" rx="1.5"/></svg>`;
@@ -287,18 +280,17 @@ function card(im, locked){
   }
   const dis = locked ? "disabled" : "";
   const text = drafts[im.path] ?? im.comment ?? "";
-  // Скрытая картинка сворачивается в полоску: подпись, галочка и глаз «показать».
+  // Скрытая картинка сворачивается в полоску: подпись и галочка; щелчок по шапке разворачивает.
   // Скрытие и отметка независимы.
   const on = im.rating === "like";
   if (im.hidden)
     return `<div class="card hidden" data-k="${key}">` +
       `<div class="bar"><span class="name" title="${tip(im)}">${caption(im)}</span>` +
-      `<span class="aux"><button class="unhide" title="показать" ${dis}>${EYE}</button></span>` +
       pick(on, dis) + `</div></div>`;
-  // Подпись, фон, «скрыть» и галочка над картинкой, комментарий под ней.
+  // Подпись, фон, «на весь экран» и галочка над картинкой, комментарий под ней.
   return `<div class="card${on ? " like" : ""}" data-k="${key}">` +
     `<div class="bar"><span class="name" title="${tip(im)}">${caption(im)}</span>` +
-    `<span class="aux">${bgButton(im)}<button class="full" title="на весь экран">${EXPAND}</button><button class="hide" title="скрыть, чтобы не занимала место" ${dis}>${EYE_OFF}</button></span>` +
+    `<span class="aux">${bgButton(im)}<button class="full" title="на весь экран">${EXPAND}</button></span>` +
     pick(on, dis) + `</div>` +
     `<div class="pic" style="${bgStyle(im)}"><img loading="lazy" src="${src(im)}" alt="${esc(im.label || im.name)}"></div>` +
     `<textarea class="cmt" rows="1" placeholder="комментарий" ${dis}>${esc(text)}</textarea></div>`;
@@ -419,13 +411,12 @@ function wireCards(){
   if (locked) return;
   document.querySelectorAll(".pic").forEach((p) => p.onclick = () => rate(imOf(p.closest(".card").dataset.k), "like"));
   document.querySelectorAll(".card .rate").forEach((b) => b.onclick = () => rate(imOf(b.closest(".card").dataset.k), b.dataset.r));
-  document.querySelectorAll(".card .hide").forEach((b) => b.onclick = () => setHidden(imOf(b.closest(".card").dataset.k), true));
-  document.querySelectorAll(".card .unhide").forEach((b) => b.onclick = () => setHidden(imOf(b.closest(".card").dataset.k), false));
-  // Щелчок в любом месте свёрнутой полоски - как глаз «показать»; галочка «нравится» живёт своей жизнью.
-  document.querySelectorAll(".card.hidden > .bar").forEach((bar) => bar.onclick = (e) => {
-    if (e.target.closest(".pick, .unhide")) return;
-    const b = bar.querySelector(".unhide");
-    if (b && !b.disabled) b.click();
+  // Щелчок по шапке карточки сворачивает или разворачивает её; кнопки в шапке
+  // (фон, на весь экран, «нравится») работают сами по себе.
+  document.querySelectorAll(".card:not(.pending) > .bar").forEach((bar) => bar.onclick = (e) => {
+    if (e.target.closest("button")) return;
+    const im = imOf(bar.closest(".card").dataset.k);
+    setHidden(im, !im.hidden);
   });
   document.querySelectorAll(".card .cmt").forEach((t) => t.oninput = () => comment(imOf(t.closest(".card").dataset.k), t.value));
 }
