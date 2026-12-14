@@ -73,6 +73,7 @@ ul.grid a { font-style: normal; text-decoration: none; }
 .note { color: #8a5a4a; font-size: 8.5pt; margin: 1mm 0; }
 """
 
+ALL_SPELLS = re.compile(r"\s*\[\[Заклинания\.base#[^\]]*\]\]\s*$")
 WIKI = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 
 
@@ -127,6 +128,8 @@ def trait(item, links, override):
     desc = override.get(key, item["desc"])
     if desc is None:
         return ""
+    # Ссылка на страницу всех заклинаний героя нужна в Обсидиане, на листе - нет.
+    desc = ALL_SPELLS.sub("", desc)
     if key in links:
         slots = "".join(re.findall(r"[◯①-⑨❶-❾]", name))
         bare = re.sub(r"\s*[◯①-⑨❶-❾]", "", name)
@@ -190,15 +193,16 @@ def sheet(card, cls, race_url, links, tail="", override=None, item_notes=None):
         '<h2 id="traits">Умения</h2>',
     ]
     parts += [trait(x, links, override) for x in sb.get("traits", [])]
-    if sb.get("actions"):
-        parts.append('<h2 id="actions">Действия</h2>')
-        parts += [trait(x, links, override) for x in sb["actions"]]
-    if sb.get("bonus_actions"):
-        parts.append('<h2 id="bonus">Бонусные действия</h2>')
-        parts += [trait(x, links, override) for x in sb["bonus_actions"]]
-    if sb.get("reactions"):
-        parts.append('<h2 id="reactions">Реакции</h2>')
-        parts += [trait(x, links, override) for x in sb["reactions"]]
+    # Заклинания в статблоке лежат отдельно, в spellbook (Fantasy Statblocks его
+    # не показывает), с полем kind; на листе они в конце своего раздела.
+    book = sb.get("spellbook") or []
+    for key, kind, anchor, title in (("actions", "действие", "actions", "Действия"),
+                                     ("bonus_actions", "бонусное", "bonus", "Бонусные действия"),
+                                     ("reactions", "реакция", "reactions", "Реакции")):
+        items = list(sb.get(key) or []) + [x for x in book if x.get("kind") == kind]
+        if items:
+            parts.append(f'<h2 id="{anchor}">{title}</h2>')
+            parts += [trait(x, links, override) for x in items]
     parts.append(items_block(card, item_notes or {}))
     return (f'<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>{html.escape(sb["name"])}</title>'
             f'<style>{CSS}</style></head><body>' + "".join(parts) + tail + "</body></html>")

@@ -55,17 +55,30 @@ CLASS_PAGE = {
 
 
 def _fetch(piece, refresh):
+    """Кусок dnd.su из кеша. Сеть не ответила - старый кеш, даже просроченный;
+    нет и его - пустая строка и предупреждение, а не падение при импорте."""
     CACHE.mkdir(exist_ok=True)
     f = CACHE / (piece.strip("/").replace("/", "-") + ".html")
     if refresh or not f.exists() or time.time() - f.stat().st_mtime > 86400:
         req = urllib.request.Request(SU + piece, headers={"User-Agent": "Mozilla/5.0"})
-        f.write_bytes(urllib.request.urlopen(req, timeout=60).read())
+        for attempt in range(2):
+            try:
+                f.write_bytes(urllib.request.urlopen(req, timeout=20).read())
+                break
+            except OSError as e:
+                err = e
+        else:
+            if not f.exists():
+                print(f"dnd.su не ответил ({err}), кеша {f.name} нет: индекс пуст", file=sys.stderr)
+                return ""
+            print(f"dnd.su не ответил ({err}), беру старый кеш {f.name}", file=sys.stderr)
     return f.read_text(encoding="utf-8")
 
 
 REFRESH = "--refresh" in sys.argv
 _spells_raw = _fetch("/piece/spells/index-list/", REFRESH)
-SPELLS = json.loads(re.search(r"window\.LIST = (\{.*?\});?\s*</script>", _spells_raw, re.S).group(1))["cards"]
+_spells_list = re.search(r"window\.LIST = (\{.*?\});?\s*</script>", _spells_raw, re.S)
+SPELLS = json.loads(_spells_list.group(1))["cards"] if _spells_list else []
 _beasts_raw = _fetch("/piece/bestiary/index-list/", REFRESH)
 BEASTS = {ds.split(",")[1].strip().lower(): (t.strip(), h)
           for ds, h, t in re.findall(r"data-search='([^']*)'.*?href='([^']+)'.*?list-item-title'>([^<]*)<",
