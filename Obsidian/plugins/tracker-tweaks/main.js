@@ -21,6 +21,8 @@
  *   во всю высоту, без прокрутки.
  * - Наведение на имя бойца показывает его токен, у твари из группы - копию
  *   с её номером ("vine-blight 2.webp").
+ * - Повторные id бойцов (плюсик статблока даёт копиям один id) заменяются,
+ *   иначе таблица трекера не показывает новых бойцов.
  * - У кнопки Next turn убран текст: с ним ряд кнопок не влезает в панель.
  */
 
@@ -760,10 +762,38 @@ module.exports = class TrackerTweaksPlugin extends Plugin {
         if (!store || typeof store.subscribe !== "function") return;
         let timer = null;
         const off = store.subscribe(() => {
+            this.uniqueIds();
             window.clearTimeout(timer);
             timer = window.setTimeout(() => this.colorFromTokens(), 300);
         });
         if (typeof off === "function") this.register(off);
+    }
+
+    /*
+     * Плюсик статблока "добавить в бой" даёт всем копиям твари один и тот же id.
+     * Таблица трекера строит строки по id и на дублях перестаёт дорисовывать
+     * новых бойцов: в данных они есть (сложность меняется), а на экране нет.
+     * Повторным id выдаются новые, и таблица обновляется.
+     */
+    uniqueIds() {
+        if (this.fixingIds) return;
+        const seen = new Set();
+        let fixed = 0;
+        for (const c of this.creatures()) {
+            if (!c || !c.id) continue;
+            if (seen.has(c.id)) {
+                c.id = "ID_" + Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
+                fixed++;
+            }
+            seen.add(c.id);
+        }
+        if (!fixed) return;
+        const t = this.tracker();
+        this.fixingIds = true;
+        window.setTimeout(() => {
+            try { if (t && t.tracker && typeof t.tracker.updateAndSave === "function") t.tracker.updateAndSave(); }
+            finally { this.fixingIds = false; }
+        }, 0);
     }
 
     creatures() {

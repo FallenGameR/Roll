@@ -381,6 +381,12 @@ module.exports = class XgeDifficultyPlugin extends Plugin {
                 if (told && said !== told) el.setAttribute("aria-description", told);
             }
             // В .legend-name лежит точка <i> и текст: меняется только текстовый узел.
+            // "Лёгкий. The bar shows the total budget...": трекер так пишет, когда
+            // название полосы (у него первая всегда Trivial) не совпало с нашей
+            // оценкой. У нас это одно и то же - "Лёгкий", пояснение лишнее.
+            for (const el of document.querySelectorAll(".difficulty-override")) {
+                if (el.style.display !== "none") el.style.display = "none";
+            }
             for (const el of box.querySelectorAll(".legend-name")) {
                 for (const node of el.childNodes) {
                     if (node.nodeType !== 3 || !node.textContent.trim()) continue;
