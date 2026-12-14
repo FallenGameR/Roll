@@ -1,13 +1,23 @@
 /* Доводка трекера: стили поверх окон Initiative Tracker 13.x. */
 
-/* Быстрое окно хитов: урон красный, лечение жёлтое. */
+/* Быстрое окно хитов: урон красный, лечение жёлтое - тёмные, чтобы не слепили.
+   Цвета общие с режимами окна эффекта (--roll-*). */
+body {
+    /* Чистые тёмные тона одной глубины с фиолетовым кристалла логотипа: без
+       серой примеси, иначе цвет выходит грязным. */
+    --roll-damage: #b0303a;
+    --roll-heal: #b07a12;
+    --roll-temp: #1f7f94;
+    --roll-max: #2f8a52;
+    --roll-status: #5b3fb5;
+}
 .quick-health .health-modes button:first-child.selected {
-    background-color: var(--color-red);
+    background-color: var(--roll-damage);
     color: #fff;
 }
 .quick-health .health-modes button:nth-child(2).selected {
-    background-color: var(--color-yellow);
-    color: #1e1e1e;
+    background-color: var(--roll-heal);
+    color: #fff;
 }
 
 /* "Apply effect…" - заметная кнопка во всю ширину, а не бледная ссылка. */
@@ -76,4 +86,164 @@
     white-space: nowrap;
     pointer-events: none;
     box-shadow: var(--shadow-s);
+}
+
+/* Значок состояния перед названием. Значки светлые; в светлой теме - инверсия. */
+.roll-status-icon {
+    width: 1.15em;
+    height: 1.15em;
+    margin-right: 0.4em;
+    vertical-align: -0.2em;
+    flex: none;
+}
+.theme-light .roll-status-icon {
+    filter: invert(1);
+}
+
+/* Список состояний в окне Apply effect - целиком, без прокрутки: высоту трекер
+   ставит инлайн-стилем, поэтому !important. Строки не сжимаются (flex: none). */
+.effect-panel .condition-options.condition-options {
+    max-height: none !important;
+    overflow: visible !important;
+}
+.effect-panel .condition-options [role="option"] {
+    flex: none;
+    padding-top: 4px;
+    padding-bottom: 4px;
+}
+
+/* Плашка состояния у бойца: значок и название в одну строку. */
+.initiative-tracker-creature .statuses .tag > span {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+}
+/* В столбце хитов теперь одно число: узкий, как столбец КД, место отходит имени. */
+.initiative-tracker-table col.hp-column {
+    width: 44px !important;
+}
+
+/* Состояния ближе к имени: строка имени выше текста из-за кнопки "...", а
+   крестик снятия состояния выше плашки. */
+.initiative-tracker-creature .statuses {
+    margin-top: -2px;
+}
+.initiative-tracker-creature .statuses .tag > div {
+    height: 18px;
+    display: flex;
+    align-items: center;
+}
+
+/* Боец без сознания: имя серое. Узнаётся по значку состояния в строке. */
+.initiative-tracker-creature:has(.roll-status-icon[data-id="Unconscious"]) .name {
+    color: var(--text-faint);
+}
+
+/* "Эффект…" под таблицей бойцов: во всю ширину, заметная. */
+.obsidian-initiative-tracker .roll-effect-button {
+    display: block;
+    width: 100%;
+    height: 32px;
+    margin: 8px 0 0;
+    font-weight: 600;
+}
+/* Под кнопкой не нужен большой отступ панели (32px) и нижнее поле трекера:
+   с ними список вылезал за панель и появлялась прокрутка. */
+.workspace-leaf-content[data-type="initiative-tracker-view"] .view-content {
+    padding-bottom: 8px;
+}
+.workspace-leaf-content[data-type="initiative-tracker-view"] .obsidian-initiative-tracker {
+    margin-bottom: 0;
+}
+
+/* Описание состояния при наведении на плашку: по левому краю, цвета Обсидиана. */
+.roll-status-peek {
+    position: fixed;
+    z-index: var(--layer-tooltip, 1000);
+    max-width: 360px;
+    padding: 8px 10px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m, 6px);
+    background: var(--background-secondary);
+    color: var(--text-normal);
+    font-size: var(--font-ui-small, 13px);
+    line-height: 1.4;
+    text-align: left;
+    white-space: pre-line;
+    pointer-events: none;
+    box-shadow: var(--shadow-s);
+}
+
+/* Шапка быстрого окна хитов как строка окна инициативы: токен 32px без
+   рамки (кайма уже на самом токене) и имя обычным шрифтом. */
+.quick-health .heading .roll-qh-token {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex: none;
+    margin-right: 0;
+}
+.quick-health .heading strong {
+    font-weight: var(--font-normal, 400);
+}
+.quick-health .heading {
+    align-items: center;
+}
+
+/* Режимы окна эффекта: свой приглушённый цвет у выбранного, как в быстром
+   окне хитов. Урон красный, лечение жёлтое, временные хиты голубые, максимум
+   хитов зелёный, состояния фиолетовые. */
+.effect-panel .effect-modes button[aria-pressed="true"] { color: #fff; }
+.effect-panel .effect-modes button:nth-child(1)[aria-pressed="true"] { background-color: var(--roll-damage); }
+.effect-panel .effect-modes button:nth-child(2)[aria-pressed="true"] { background-color: var(--roll-heal); }
+.effect-panel .effect-modes button:nth-child(3)[aria-pressed="true"] { background-color: var(--roll-temp); }
+.effect-panel .effect-modes button:nth-child(4)[aria-pressed="true"] { background-color: var(--roll-max); }
+.effect-panel .effect-modes button:nth-child(5)[aria-pressed="true"] { background-color: var(--roll-status); }
+
+/* Зазор между кнопками режимов и полями под ними. */
+.effect-panel .effect-modes {
+    margin-bottom: 12px;
+}
+
+/* Зазор перед таблицей целей. */
+.effect-panel .target-table-scroll {
+    margin-top: 12px;
+}
+
+/* Список состояний в две колонки, по алфавиту сверху вниз. */
+.effect-panel .condition-options.condition-options {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: repeat(8, auto);
+    grid-auto-flow: column;
+    column-gap: 8px;
+}
+/* "Добавить" не нужна: выбор в списке сам добавляет состояние (плагин жмёт её). */
+.effect-panel .condition-entry > button:not(.condition-toggle) {
+    display: none;
+}
+
+/* Совпадения по-английски под полем состояния. */
+.effect-panel .roll-en-options {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px 8px;
+    margin-top: 4px;
+    padding: 4px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m, 6px);
+}
+.effect-panel .roll-en-options button {
+    justify-content: flex-start;
+    gap: 6px;
+    background: transparent;
+    box-shadow: none;
+}
+.effect-panel .roll-en-options button:hover {
+    background: var(--background-modifier-hover);
+}
+.effect-panel .roll-en-options .roll-en-id {
+    color: var(--text-faint);
+    font-size: var(--font-ui-smaller, 12px);
 }

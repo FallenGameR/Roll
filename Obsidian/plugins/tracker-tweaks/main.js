@@ -6,8 +6,7 @@
  *
  * - Состояния по-русски: имена и описания берутся со страницы CONDITIONS
  *   кампании и вписываются в список состояний трекера (по id, который не
- *   меняется). Трекер ищет "без сознания" по имени из настройки unconsciousId,
- *   поэтому она переписывается вместе с именем.
+ *   меняется). Настройка unconsciousId - тоже id, её не трогаем.
  * - Окно Apply effect тащится за заголовок (Move спрятан), запоминает, куда
  *   его сдвинули, и
  *   открывается там же; "Statblock" у цели открывает статблок в панели
@@ -16,6 +15,10 @@
  *   появились в трекере: героям и именным NPC - цвет каймы их токена, тварям
  *   из бестиария - свой цвет на каждую группу одноимённых.
  * - В столбце хитов только текущие хиты; максимум и временные - в подсказке.
+ * - Под таблицей бойцов - кнопка "Эффект…" для того, чей ход.
+ * - Перед названием состояния - значок из icons/ плагина.
+ * - Окна Apply effect и быстрое окно хитов по-русски; список состояний в окне
+ *   во всю высоту, без прокрутки.
  * - Наведение на имя бойца показывает его токен, у твари из группы - копию
  *   с её номером ("vine-blight 2.webp").
  * - У кнопки Next turn убран текст: с ним ряд кнопок не влезает в панель.
@@ -57,6 +60,93 @@ const CONDITION_NAMES = {
     Stunned: ["Оглушённый", "Оглушён"],
     Unconscious: ["Без сознания", "Без сознания"],
 };
+// Английские названия состояний для поиска, кроме самого id.
+const EN_ALIASES = {
+    Concentrating: ["concentration"],
+    Reacted: ["reaction"],
+    Frightened: ["fear", "scared"],
+    Unconscious: ["knocked out", "ko"],
+    Restrained: ["bound"],
+};
+
+// Перевод окон трекера (Apply effect, быстрое окно хитов): точные строки.
+const UI_TEXT = {
+    "Apply effect": "Эффект",
+    "Apply effect\u2026": "Эффект\u2026",
+    "Statblocks": "Статблоки",
+    "Statblock": "Статблок",
+    "Creature statblock": "Статблок",
+    "Open in pane": "Открыть в панели",
+    "Back to effect": "Назад к эффекту",
+    "Add targets": "Добавить цели",
+    "Done selecting": "Готово",
+    "Damage": "Урон",
+    "Heal": "Лечение",
+    "Temp HP": "Временные хиты",
+    "Max HP": "Максимум хитов",
+    "Conditions": "Состояния",
+    "Armour class": "Класс доспеха",
+    "Damage per target": "Урон каждой цели",
+    "Heal each target for": "Лечение каждой цели",
+    "Set individual healing amounts": "Своё лечение для каждой цели",
+    "Temporary HP per target": "Временные хиты каждой цели",
+    "Temporary HP action": "Что сделать",
+    "Grant temporary HP": "Дать временные хиты",
+    "Remove temporary HP": "Снять временные хиты",
+    "Uses your existing temporary HP stacking setting.": "Временные хиты складываются по настройке трекера.",
+    "Maximum HP change per target": "Изменение максимума хитов каждой цели",
+    "Direction": "Направление",
+    "Increase": "Увеличить",
+    "Decrease": "Уменьшить",
+    "Condition": "Состояние",
+    "Add to effect": "Добавить",
+    "Name / statblock": "Цель",
+    "Saved": "Спасбросок",
+    "Resist": "Сопротивление",
+    "Multiplier (\u00d7)": "Множитель",
+    "Multiplier: 1 normal \u00b7 2 double \u00b7 0.5 half \u00b7 0 no HP change.": "Множитель: 1 - как есть, 2 - вдвое, 0,5 - половина, 0 - хиты не меняются.",
+    "Enter a valid amount and a multiplier of 0 or more for every target.": "Укажите число и множитель не меньше 0 для каждой цели.",
+    "Cancel": "Отмена",
+    "Move": "Перетащить",
+    "Apply selected conditions": "Наложить выбранные",
+    "Remove selected conditions": "Снять выбранные",
+};
+// Подсказки и поля: точные строки и строки с именем бойца в конце.
+const UI_ATTR = {
+    "Move effect panel": "Перетащить окно",
+    "Close effect panel": "Закрыть",
+    "Show available conditions": "Показать состояния",
+    "Available conditions": "Состояния",
+    "Cancel": "Отмена",
+    "Apply": "Применить",
+    "Damage amount": "Урон",
+    "Healing amount": "Лечение",
+    "Amount": "Сколько",
+    "Cancel health adjustment": "Закрыть",
+    "Damage per target": "Урон каждой цели",
+    "Heal each target for": "Лечение каждой цели",
+    "Temporary HP per target": "Временные хиты каждой цели",
+    "Temporary HP action": "Что сделать",
+    "Maximum HP change per target": "Изменение максимума хитов каждой цели",
+    "Multiplies damage or healing for this creature: 1 = normal, 2 = double, 0.5 = half, 0 = none. Saved and Resist halve damage only. Does not change temporary HP or prevent conditions.":
+        "Множитель урона или лечения этой цели: 1 - как есть, 2 - вдвое, 0,5 - половина, 0 - ничего. Спасбросок и сопротивление уменьшают вдвое только урон. На временные хиты и состояния не влияет.",
+};
+const UI_ATTR_PREFIX = [
+    ["Saved: ", "Спасбросок: "],
+    ["Resist: ", "Сопротивление: "],
+    ["HP multiplier for ", "Множитель хитов: "],
+    ["Remove target ", "Убрать цель "],
+];
+
+/** "1 цель", "2 цели", "5 целей". */
+function targets(n) {
+    const k = n % 100, d = n % 10;
+    if (k > 10 && k < 20) return "целей";
+    if (d === 1) return "цель";
+    if (d >= 2 && d <= 4) return "цели";
+    return "целей";
+}
+
 // Состояний, которых на странице нет.
 const EXTRA = {
     Reacted: { name: "Реакция потрачена", description: "Существо уже потратило реакцию и до начала своего хода новую не получит." },
@@ -148,10 +238,15 @@ module.exports = class TrackerTweaksPlugin extends Plugin {
         this.observer = new MutationObserver((records) => {
             for (const r of records) for (const n of r.addedNodes) {
                 if (n instanceof HTMLElement && n.matches(".coz-tracker-panel.effect-panel")) this.placeEffect(n);
+                if (n instanceof HTMLElement) {
+                    const q = n.matches(".quick-health") ? n : n.querySelector(".quick-health");
+                    if (q) this.focusAmount(q);
+                }
             }
             this.decorate();
         });
-        this.observer.observe(document.body, { childList: true, subtree: true });
+        // characterData: окна трекера меняют текст правкой узла (режимы, число целей).
+        this.observer.observe(document.body, { childList: true, subtree: true, characterData: true });
         this.register(() => this.observer.disconnect());
 
         // Сдвинутое окно Apply effect: место запоминается, когда кнопку мыши отпустили.
@@ -186,6 +281,22 @@ module.exports = class TrackerTweaksPlugin extends Plugin {
             this.hideHp();
         }, true);
         this.register(() => this.hideHp());
+        // Описание состояния на плашке бойца - своя всплывашка, как у хитов:
+        // текст по левому краю, цвета Обсидиана. Встроенная подсказка с плашки снята
+        // (decorate переносит её текст в data-roll-tip).
+        this.registerDomEvent(document, "mouseover", (e) => {
+            const tag = e.target instanceof Element ? e.target.closest("[data-roll-tip]") : null;
+            if (!tag || tag === this.tipAt) return;
+            this.tipAt = tag;
+            this.showTip(tag);
+        }, true);
+        this.registerDomEvent(document, "mouseout", (e) => {
+            if (!this.tipAt) return;
+            const to = e.relatedTarget instanceof Node ? e.relatedTarget : null;
+            if (to && this.tipAt.contains(to)) return;
+            this.hideTip();
+        }, true);
+        this.register(() => this.hideTip());
         // Наведение на имя бойца - его токен; у твари из группы - копия с её номером.
         this.registerDomEvent(document, "mouseover", (e) => {
             const btn = e.target instanceof Element ? e.target.closest(".initiative-tracker-creature .name-holder") : null;
@@ -200,12 +311,40 @@ module.exports = class TrackerTweaksPlugin extends Plugin {
             this.hidePeek();
         }, true);
         this.register(() => this.hidePeek());
+        // Поиск состояния по-английски: трекер ищет только по имени, а имена русские.
+        // На латиницу под полем свой список совпадений по английскому id.
+        this.registerDomEvent(document, "input", (e) => {
+            const input = e.target instanceof HTMLInputElement ? e.target : null;
+            if (input && input.closest(".effect-panel .condition-entry")) this.englishConditions(input);
+        }, true);
+        this.registerDomEvent(document, "keydown", (e) => {
+            if (e.key !== "Enter") return;
+            const input = e.target instanceof HTMLInputElement ? e.target : null;
+            const list = input && input.closest(".input-status") && input.closest(".input-status").querySelector(".roll-en-options");
+            const first = list && list.querySelector("button");
+            if (!first) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            first.click();
+        }, true);
+        // Выбор состояния в списке окна Apply effect сразу добавляет его в эффект:
+        // иначе "Применить" без "Добавить" молча применяет пустой эффект.
+        this.registerDomEvent(document, "click", (e) => {
+            const opt = e.target instanceof Element ? e.target.closest(".effect-panel .condition-options [role=option]") : null;
+            if (!opt) return;
+            const box = opt.closest(".input-status");
+            window.setTimeout(() => {
+                const add = box && [...box.querySelectorAll("button")].find((b) => /^(Добавить|Add to effect)$/.test(b.textContent.trim()));
+                if (add && !add.disabled) add.click();
+            }, 50);
+        }, true);
         // Цветные метки по кайме токенов: как только бойцы появились в трекере.
         this.seen = new WeakSet();
         this.app.workspace.onLayoutReady(() => this.watchCreatures());
     }
 
     onunload() {
+        document.querySelectorAll(".roll-effect-button").forEach((b) => b.remove());
         document.querySelectorAll(".roll-next-turn").forEach((b) => {
             b.classList.remove("roll-next-turn");
             b.style.fontSize = "";
@@ -221,18 +360,21 @@ module.exports = class TrackerTweaksPlugin extends Plugin {
         const t = this.tracker();
         const statuses = t && t.data && t.data.statuses;
         if (!Array.isArray(statuses)) return;
+        let changed = false;
+        // unconsciousId - id состояния, не имя: трекер ищет по нему, кого класть
+        // при 0 хитов. Версия 1.0 плагина по ошибке писала туда русское имя.
+        if (!statuses.some((x) => x.id === t.data.unconsciousId)) {
+            const st = statuses.find((x) => x.name === t.data.unconsciousId) || statuses.find((x) => x.id === "Unconscious");
+            if (st) { t.data.unconsciousId = st.id; changed = true; }
+        }
         const file = this.app.vault.getAbstractFileByPath(CONDITIONS);
         const text = file instanceof TFile ? await this.app.vault.cachedRead(file) : "";
-        let changed = false;
         for (const s of statuses) {
             const [page, short] = CONDITION_NAMES[s.id] || [];
             const extra = EXTRA[s.id];
             const name = short || (extra && extra.name);
             if (!name) continue;
             const description = (page && section(text, page)) || (extra && extra.description) || s.description;
-            if (s.name === t.data.unconsciousId || (s.id === "Unconscious" && t.data.unconsciousId === "Unconscious")) {
-                if (t.data.unconsciousId !== name) { t.data.unconsciousId = name; changed = true; }
-            }
             if (s.name !== name) { s.name = name; changed = true; }
             if (s.description !== description) { s.description = description; changed = true; }
         }
@@ -265,18 +407,204 @@ module.exports = class TrackerTweaksPlugin extends Plugin {
         this.hpTip = tip;
     }
 
+    /* Быстрое окно хитов: сразу печатать сумму. Трекер сначала фокусирует само
+       окно, поэтому поле - после него. */
+    focusAmount(box) {
+        this.headToken(box);
+        // Трекер после открытия ещё раз забирает фокус (на окно, на ячейку хитов),
+        // и курсор мигал в поле и пропадал. Первые полсекунды фокус возвращается
+        // в поле, если Мастер сам не щёлкнул что-то в окне.
+        const until = Date.now() + 600;
+        let touched = false;
+        const mark = (e) => { if (box.contains(e.target)) touched = true; };
+        document.addEventListener("pointerdown", mark, true);
+        const grab = () => {
+            const input = box.isConnected && box.querySelector("form input");
+            if (!input || touched || Date.now() > until) return false;
+            if (document.activeElement !== input) input.focus();
+            return true;
+        };
+        const tick = () => { if (grab()) window.setTimeout(tick, 40); else document.removeEventListener("pointerdown", mark, true); };
+        window.setTimeout(tick, 0);
+    }
+
+    /*
+     * Шапка быстрого окна хитов: маленький круглый токен бойца, как в окнах
+     * инициативы, вместо цветной точки; имя обычным шрифтом, как там.
+     */
+    headToken(box) {
+        const head = box.querySelector(".heading");
+        const name = head && head.querySelector("strong");
+        if (!name || head.querySelector(".roll-qh-token")) return;
+        const c = this.creatures().find((x) => (typeof x.getName === "function" ? x.getName() : x.name) === name.textContent.trim());
+        const file = c && this.peekFile(c);
+        if (!file) return;
+        const dot = head.querySelector(".mini-colour");
+        const img = createEl("img", { cls: "roll-qh-token", attr: { src: this.app.vault.getResourcePath(file), alt: "" } });
+        if (dot) dot.style.display = "none";
+        head.insertBefore(img, name);
+    }
+
+    englishConditions(input) {
+        const box = input.closest(".input-status");
+        if (!box) return;
+        const old = box.querySelector(".roll-en-options");
+        if (old) old.remove();
+        const q = input.value.trim().toLowerCase();
+        if (!q || !/[a-z]/.test(q)) return;
+        const t = this.tracker();
+        const statuses = (t && t.data && t.data.statuses) || [];
+        const hits = statuses.filter((st) => [st.id, ...(EN_ALIASES[st.id] || [])].some((n) => String(n).toLowerCase().includes(q)));
+        if (!hits.length) return;
+        const list = createDiv({ cls: "roll-en-options" });
+        for (const st of hits) {
+            const b = list.createEl("button", { attr: { type: "button" } });
+            b.createSpan({ text: st.name });
+            b.createSpan({ cls: "roll-en-id", text: st.id });
+            b.addEventListener("click", () => {
+                // Русское имя в поле - трекер узнаёт состояние; "Добавить" кладёт его в эффект.
+                input.value = st.name;
+                input.dispatchEvent(new Event("input", { bubbles: true }));
+                list.remove();
+                window.setTimeout(() => {
+                    const add = [...box.querySelectorAll(".condition-entry > button")].find((x) => !x.classList.contains("condition-toggle"));
+                    if (add && !add.disabled) add.click();
+                    this.statusIcons();
+                }, 50);
+            });
+        }
+        const entry = box.querySelector(".condition-entry");
+        (entry || input).after(list);
+        this.statusIcons();
+    }
+
+    showTip(el) {
+        this.hideTip(true);
+        const text = el.dataset.rollTip;
+        if (!text) return;
+        const r = el.getBoundingClientRect();
+        const tip = document.body.createDiv({ cls: "roll-status-peek", text });
+        const below = r.bottom + 6;
+        tip.style.left = `${Math.round(Math.max(4, Math.min(r.left, window.innerWidth - 364)))}px`;
+        tip.style.top = `${Math.round(below)}px`;
+        // Не влезает вниз - над плашкой.
+        const h = tip.getBoundingClientRect().height;
+        if (below + h > window.innerHeight - 4) tip.style.top = `${Math.round(Math.max(4, r.top - 6 - h))}px`;
+        this.tip = tip;
+    }
+
+    hideTip(keepAnchor) {
+        if (this.tip) this.tip.remove();
+        this.tip = null;
+        if (!keepAnchor) this.tipAt = null;
+    }
+
     hideHp(keepAnchor) {
         if (this.hpTip) this.hpTip.remove();
         this.hpTip = null;
         if (!keepAnchor) this.hpAt = null;
     }
 
+    /*
+     * Значок перед названием состояния: в выпадающем списке, на плашках бойцов,
+     * в окнах трекера. Значки - icons/<id>.png плагина, по id состояния.
+     */
+    statusIcons() {
+        const t = this.tracker();
+        const statuses = (t && t.data && t.data.statuses) || [];
+        const byName = new Map();
+        for (const st of statuses) if (st && st.id) byName.set(st.name, st.id);
+        if (!byName.size) return;
+        const dir = `${this.app.vault.configDir}/plugins/${this.manifest.id}/icons`;
+        const roots = [
+            ...this.app.workspace.getLeavesOfType(TRACKER_VIEW).map((l) => l.view && l.view.containerEl),
+            ...document.querySelectorAll(".coz-tracker-panel, .quick-health"),
+        ].filter(Boolean);
+        for (const root of roots) {
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            const hits = [];
+            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+                const id = byName.get(n.data.trim());
+                if (id) hits.push([n, id]);
+            }
+            for (const [n, id] of hits) {
+                const prev = n.previousSibling;
+                if (prev instanceof HTMLElement && prev.classList.contains("roll-status-icon")) {
+                    if (prev.dataset.id === id) continue;
+                    prev.remove();
+                }
+                const img = createEl("img", { cls: "roll-status-icon", attr: { src: this.app.vault.adapter.getResourcePath(`${dir}/${id.toLowerCase()}.png`), alt: "" } });
+                img.dataset.id = id;
+                n.parentNode.insertBefore(img, n);
+            }
+        }
+    }
+
+    /*
+     * Окна трекера по-русски. Меняется сам текстовый узел, а не textContent:
+     * трекер дальше обновляет те же узлы, и наблюдатель (characterData) снова
+     * переводит то, что он вернул по-английски.
+     */
+    translateUI() {
+        for (const root of document.querySelectorAll(".coz-tracker-panel, .quick-health")) {
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+                const raw = n.data.trim();
+                if (!raw || !/[A-Za-z]/.test(raw)) continue;
+                let ru = UI_TEXT[raw];
+                // "Apply effect" на кнопке внизу - "Применить", в заголовке - "Эффект".
+                if (raw === "Apply effect" && n.parentElement && n.parentElement.closest("footer")) ru = "Применить";
+                if (raw === "target" || raw === "targets") {
+                    const m = (n.parentElement ? n.parentElement.textContent : "").match(/(\d+)/);
+                    ru = targets(m ? Number(m[1]) : 2);
+                }
+                if (ru && n.data !== n.data.replace(raw, ru)) n.data = n.data.replace(raw, ru);
+            }
+            for (const el of root.querySelectorAll("[aria-label], [placeholder], [title]")) {
+                for (const a of ["aria-label", "placeholder", "title"]) {
+                    const v = el.getAttribute(a);
+                    if (!v || !/[A-Za-z]/.test(v)) continue;
+                    let ru = UI_ATTR[v];
+                    if (!ru) for (const [en, r] of UI_ATTR_PREFIX) if (v.startsWith(en)) ru = r + v.slice(en.length);
+                    if (ru && ru !== v) el.setAttribute(a, ru);
+                }
+            }
+        }
+    }
+
+    /*
+     * Кнопка "Эффект…" под таблицей бойцов: окно эффекта для того, чей ход, как
+     * "Apply effect…" в его строке. Боя нет - для первого в списке.
+     */
+    effectButton(root) {
+        const table = root.querySelector(".initiative-tracker-table");
+        if (!table) return;
+        let b = root.querySelector(".roll-effect-button");
+        if (!b) {
+            b = createEl("button", { cls: "roll-effect-button", text: "Эффект\u2026", attr: { type: "button" } });
+            b.addEventListener("click", () => {
+                const t = this.tracker();
+                const list = this.creatures().filter((c) => c && c.enabled !== false);
+                const c = list.find((x) => x.active) || list[0];
+                if (t && t.tracker && c && typeof t.tracker.openEffect === "function") t.tracker.openEffect(c);
+            });
+        }
+        if (b.previousElementSibling !== table) table.after(b);
+    }
+
     /* Next turn без подписи: значок остаётся, ряд кнопок влезает в одну строку. */
     decorate() {
+        this.statusIcons();
+        this.translateUI();
         for (const leaf of this.app.workspace.getLeavesOfType(TRACKER_VIEW)) {
             const root = leaf.view && leaf.view.containerEl;
             if (!root) continue;
             for (const cell of root.querySelectorAll(".initiative-tracker-creature .hp-container[aria-label]")) cell.removeAttribute("aria-label");
+            for (const el of root.querySelectorAll('[aria-label-classes="initiative-tracker-condition-tooltip"][aria-label]')) {
+                el.dataset.rollTip = el.getAttribute("aria-label");
+                el.removeAttribute("aria-label");
+            }
+            this.effectButton(root);
             for (const b of root.querySelectorAll(".buttons button")) {
                 if (b.classList.contains("roll-next-turn") || b.textContent.trim() !== "Next turn") continue;
                 b.classList.add("roll-next-turn");

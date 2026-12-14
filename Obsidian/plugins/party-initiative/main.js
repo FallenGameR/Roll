@@ -226,7 +226,9 @@ function tokenFor(app, creature) {
     if (!creature) return null;
     const note = creature.path ? app.vault.getAbstractFileByPath(creature.path) : null;
     const fm = note ? (app.metadataCache.getFileCache(note) || {}).frontmatter || {} : {};
-    const names = [fm.character, note ? note.basename : null, creature.name].filter(Boolean).map(String);
+    // Имя бойца в бою первым: у именного NPC из бестиария (Граннок) name - тварь
+    // бестиария, а свой токен у него по display.
+    const names = [creature.display, fm.character, note ? note.basename : null, creature.name].filter(Boolean).map(String);
     for (const name of names) {
         const hit = app.metadataCache.getFirstLinkpathDest(name + " токен.png", "");
         if (hit) return app.vault.getResourcePath(hit);
@@ -273,7 +275,11 @@ class PartyInitiativeModal extends Modal {
     onOpen() {
         const { contentEl, modalEl } = this;
         modalEl.addClass("party-initiative-modal");
-        contentEl.createEl("h3", { text: this.title });
+        // Заголовок в шапке окна, на одной линии с крестиком, цветом как "Отряд" в трекере.
+        this.titleEl.setText(this.title);
+        this.titleEl.style.color = "var(--h4-color)";
+        this.titleEl.style.fontFamily = "var(--h4-font)";
+        this.titleEl.style.fontWeight = "var(--h4-weight)";
 
         this.bulk = contentEl.createEl("input", {
             type: "text",
