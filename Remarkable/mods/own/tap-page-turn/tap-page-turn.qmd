@@ -1,18 +1,10 @@
-; tap-page-turn.qmd - tap on the left/right edge of the screen turns the page.
-; Two ingatellent mods glued into one file, no loader, no dependency:
-;   scrollScreenUpOrDown.qmd  - scroll and page-change functions (DocumentView)
-;   tapToChangeViewOrPage.qmd - edge tap calls them (SceneViewGestures)
-; Source: https://github.com/ingatellent/xovi-qmd-extensions, commit 17720f5, folder 3.29
-; Original author: ingatellent. SPDX-License-Identifier: GPL-2.0
-; Toolbar button: when the toolbar is shown, taps turn pages only while
-; the button is on. Button and the tool-count fix are taken from
-; touchLock.qmd by Mitchell Scott (GPL-3.0-only), icons in assets.
-; Ported to firmware 3.30.0.117 (the ingatellent repo has no 3.30 folder yet):
-; the scroll functions and the edge tap are unchanged, the toolbar part is
-; moved to ToolbarItem.qml exactly as in touch-lock.qmd.in, and the REPLACE
-; of showableToolsCount is verbatim the same as there, so the two mods can be
-; loaded together. Menu entries for a cramped toolbar are left out, as in
-; touch-lock. Source: tap-page-turn.qmd.in, encoded by Tools\Remarkable\encode-qmd.py.
+; tap-page-turn.qmd - our mod: while the book button on the toolbar is on,
+; a tap in the left or right strip of the screen (1/8 of the width, full
+; height) turns the page back or forward; a long page is scrolled first.
+; Taps on text are not taken. With the button off the mod does nothing.
+; Page scrolling is from ingatellent/xovi-qmd-extensions (GPL-2.0), the
+; toolbar button from touchLock.qmd by Mitchell Scott (GPL-3.0-only).
+; Source: tap-page-turn.qmd.in, encoded by Tools\Remarkable\encode-qmd.py.
 AFFECT [[11806562588218124596]]
 	TRAVERSE [[8397993708429497603]]
 		LOCATE AFTER ALL
@@ -78,12 +70,12 @@ TRAVERSE ?#[[8400129380148390002]]
     REBUILD [[233739427250348]] 
         LOCATE BEFORE {~&233745975898428&~}
             INSERT {
-                ~&5972376&~ (~&197096443&~.~&180994&~ > ~&254549375155946341&~.~&7082729686082&~*0.35 && (!~&233745975898428&~.~&7712989577739634&~ || ~&233745975898428&~.rollTapTurn) && !(~&9373035092751713082&~(~&6504329801&~))) {
-                    ~&5972376&~ (~&197096443&~.~&180993&~ < ~&254549375155946341&~.~&214646099849&~*0.25) {
+                ~&5972376&~ (~&233745975898428&~.rollTapTurn && !(~&9373035092751713082&~(~&6504329801&~))) {
+                    ~&5972376&~ (~&197096443&~.~&180993&~ < ~&254549375155946341&~.~&214646099849&~*0.125) {
                         ~&6504391364&~.scrollUpOrChangePage();
                         ~&7083121450889&~;
                     }
-                    ~&5972376&~ (~&197096443&~.~&180993&~ > ~&254549375155946341&~.~&214646099849&~*0.75){
+                    ~&5972376&~ (~&197096443&~.~&180993&~ > ~&254549375155946341&~.~&214646099849&~*0.875){
                         ~&6504391364&~.scrollDownOrChangePage();
                         ~&7083121450889&~;
                     }
